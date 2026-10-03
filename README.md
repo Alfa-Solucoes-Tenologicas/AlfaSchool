@@ -82,8 +82,8 @@ toda consulta.
 Portaria, Financeiro, Responsável). A tela mostra o que o perfil permite — a portaria
 não vê financeiro, o professor não vê permissões.
 
-Tamanho de hoje: 538 classes Java, 46 telas React, 53 migrations, 68 tabelas,
-410 testes automatizados.
+Tamanho de hoje: 540 classes Java, 46 telas React, 54 migrations, 68 tabelas,
+421 testes automatizados.
 
 ---
 

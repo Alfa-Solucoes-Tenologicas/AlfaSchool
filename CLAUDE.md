@@ -165,6 +165,41 @@ buildar a imagem, confira o conteudo antes de confiar nela.
 - Migrations sequenciais `V<n>__<assunto>.sql`. Rode `./scripts/dev.sh
   reset-db` e confirme que aplicam do zero antes de commitar.
 
+### Cadastro: onde cada validacao mora
+
+- **Formato e faixa no DTO** (`@Email`, `@Pattern`, `@Size`, `@Min`,
+  `@PastOrPresent`). O Bean Validation devolve todos os campos errados numa
+  resposta so'; o service fica com o que e' regra de negocio. `@Size` tem de
+  bater com o `length` da coluna — maior que a coluna faz o campo passar na
+  validacao e morrer no banco.
+- **UF, CEP e telefone**: use as constantes de `shared/validacao/Formatos`.
+- **CPF** e' persistido **so' em digitos** (`shared/validacao/CpfUtils`), em
+  aluno, responsavel, professor, pessoa autorizada e restricao. Comparar a
+  string crua deixava "111.444.777-35" e "11144477735" virarem dois cadastros
+  da mesma pessoa — e a restricao judicial, que casa por digitos, nao achava o
+  responsavel gravado com mascara.
+- **Id vindo do corpo da requisicao** (`unitId`, `cursoId`, `alunoId`,
+  `turmaId`) passa por `application/shared/ReferenciasDoTenant` antes de
+  gravar. A FK do banco nao conhece tenant: o id da turma de outra escola a
+  satisfaz e grava vinculo entre escolas. E quando a FK barra, o erro chega
+  como SQLState 23000, indistinguivel de chave duplicada — o cliente recebia
+  "ja existe um registro" para um id que nao existe.
+- **Nome e' trimado** antes de comparar e de gravar: sem isso `"Curso"` e
+  `"  Curso  "` passavam pela checagem de duplicidade.
+- **Vocabulario fechado** (`@Pattern` no DTO + lista na tela), sempre no valor
+  canonico minusculo e sem acento:
+  - turno: `manha`, `tarde`, `noite`, `integral`
+  - status de turma: `planejada`, `em_andamento`, `encerrada`, `suspensa`
+  - status de professor: `ativo`, `inativo`, `licenca`
+  - tipo de matricula: `regular`, `transferencia`, `rematricula`, `especial`
+
+  A tela guarda o rotulo a parte (`TURNO_LABELS`, `STATUS_LABELS`). Ela gravava
+  `"Manha"` enquanto o banco usava `"manha"`: duas grafias na mesma coluna sao
+  dois grupos em qualquer relatorio.
+- **Nao invente vocabulario.** `statusAcademico` da matricula e `tipo` do
+  responsavel ficaram sem `@Pattern` de proposito: nao existe no sistema uma
+  lista definida para eles.
+
 ## Regras de negocio que nao podem ser violadas
 
 1. **Reconhecer o responsavel nao entrega o aluno.** Chegada, entrega e
