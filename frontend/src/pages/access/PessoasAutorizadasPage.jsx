@@ -9,6 +9,7 @@ import { Feedback, Aviso } from "../../components/access/Feedback";
 import { ConfirmarModal } from "../../components/access/ConfirmarModal";
 import { SwitchCampo } from "../../components/access/SwitchCampo";
 import "../../styles/accessCadastros.css";
+import { somenteDigitos, formatarCpf, cpfValido } from "../../utils/documento";
 
 const PAGE_SIZE = 20;
 
@@ -32,32 +33,6 @@ const FORM_VAZIO = {
   ativo: true,
 };
 
-function somenteDigitos(v) {
-  return (v || "").replace(/\D/g, "");
-}
-
-function formatarCpf(v) {
-  const d = somenteDigitos(v).slice(0, 11);
-  return d
-    .replace(/(\d{3})(\d)/, "$1.$2")
-    .replace(/(\d{3})(\d)/, "$1.$2")
-    .replace(/(\d{3})(\d{1,2})$/, "$1-$2");
-}
-
-function cpfValido(cpf) {
-  const d = somenteDigitos(cpf);
-  if (d.length !== 11 || /^(\d)\1{10}$/.test(d)) return false;
-  let soma = 0;
-  for (let i = 0; i < 9; i++) soma += Number(d[i]) * (10 - i);
-  let resto = (soma * 10) % 11;
-  if (resto === 10) resto = 0;
-  if (resto !== Number(d[9])) return false;
-  soma = 0;
-  for (let i = 0; i < 10; i++) soma += Number(d[i]) * (11 - i);
-  resto = (soma * 10) % 11;
-  if (resto === 10) resto = 0;
-  return resto === Number(d[10]);
-}
 
 export function PessoasAutorizadasPage() {
   const [itens, setItens] = useState([]);
@@ -368,8 +343,8 @@ export function PessoasAutorizadasPage() {
         <div className="form-grid">
           <div className="form-grid-2">
             <div className="form-field">
-              <label className="form-label required">Nome completo</label>
-              <input
+              <label className="form-label required" htmlFor="pessoasautorizadas-nome">Nome completo</label>
+              <input id="pessoasautorizadas-nome"
                 className={`form-input ${erros.nome ? "error" : ""}`}
                 value={form.nome}
                 onChange={campo("nome")}
@@ -377,8 +352,8 @@ export function PessoasAutorizadasPage() {
               {erros.nome && <span className="form-error">{erros.nome}</span>}
             </div>
             <div className="form-field">
-              <label className="form-label required">CPF</label>
-              <input
+              <label className="form-label required" htmlFor="pessoasautorizadas-cpf">CPF</label>
+              <input id="pessoasautorizadas-cpf"
                 className={`form-input ${erros.cpf ? "error" : ""}`}
                 value={form.cpf}
                 onChange={(e) => {
@@ -398,12 +373,12 @@ export function PessoasAutorizadasPage() {
 
           <div className="form-grid-3">
             <div className="form-field">
-              <label className="form-label">RG</label>
-              <input className="form-input" value={form.rg} onChange={campo("rg")} />
+              <label className="form-label" htmlFor="pessoasautorizadas-rg">RG</label>
+              <input id="pessoasautorizadas-rg" className="form-input" value={form.rg} onChange={campo("rg")} />
             </div>
             <div className="form-field">
-              <label className="form-label">Parentesco</label>
-              <select className="form-select" value={form.parentesco} onChange={campo("parentesco")}>
+              <label className="form-label" htmlFor="pessoasautorizadas-parentesco">Parentesco</label>
+              <select id="pessoasautorizadas-parentesco" className="form-select" value={form.parentesco} onChange={campo("parentesco")}>
                 <option value="">Não informado</option>
                 {PARENTESCOS.map((p) => (
                   <option key={p} value={p}>
@@ -413,8 +388,8 @@ export function PessoasAutorizadasPage() {
               </select>
             </div>
             <div className="form-field">
-              <label className="form-label">Telefone</label>
-              <input
+              <label className="form-label" htmlFor="pessoasautorizadas-telefone">Telefone</label>
+              <input id="pessoasautorizadas-telefone"
                 className={`form-input ${erros.telefone ? "error" : ""}`}
                 value={form.telefone}
                 onChange={campo("telefone")}
@@ -426,8 +401,8 @@ export function PessoasAutorizadasPage() {
 
           <div className="form-grid-2">
             <div className="form-field">
-              <label className="form-label">E-mail</label>
-              <input
+              <label className="form-label" htmlFor="pessoasautorizadas-email">E-mail</label>
+              <input id="pessoasautorizadas-email"
                 className={`form-input ${erros.email ? "error" : ""}`}
                 type="email"
                 value={form.email}
@@ -436,8 +411,8 @@ export function PessoasAutorizadasPage() {
               {erros.email && <span className="form-error">{erros.email}</span>}
             </div>
             <div className="form-field">
-              <label className="form-label">Foto (URL)</label>
-              <input
+              <label className="form-label" htmlFor="pessoasautorizadas-foto-key">Foto (URL)</label>
+              <input id="pessoasautorizadas-foto-key"
                 className="form-input"
                 value={form.fotoKey}
                 onChange={campo("fotoKey")}
@@ -474,8 +449,8 @@ export function PessoasAutorizadasPage() {
           </div>
 
           <div className="form-field">
-            <label className="form-label">Observações</label>
-            <textarea className="form-textarea" rows={2} value={form.observacoes} onChange={campo("observacoes")} />
+            <label className="form-label" htmlFor="pessoasautorizadas-observacoes">Observações</label>
+            <textarea id="pessoasautorizadas-observacoes" className="form-textarea" rows={2} value={form.observacoes} onChange={campo("observacoes")} />
           </div>
 
           <label className="form-checkbox">

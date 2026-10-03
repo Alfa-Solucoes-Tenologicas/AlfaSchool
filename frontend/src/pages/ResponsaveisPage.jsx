@@ -6,6 +6,7 @@ import { Icon } from "../components/Icon";
 import { Feedback } from "../components/access/Feedback";
 import { Avatar } from "../components/Avatar";
 import { useCepLookup } from "../hooks/useCepLookup";
+import { formatarCpf, cpfValido, formatarCep, cepValido, formatarTelefone, telefoneValido, emailValido } from "../utils/documento";
 
 const PAGE_SIZE = 20;
 
@@ -39,6 +40,7 @@ export function ResponsaveisPage() {
   const [saving, setSaving] = useState(false);
   const [deleteId, setDeleteId] = useState(null);
   const [activeTab, setActiveTab] = useState("pessoal");
+  const [erros, setErros] = useState({});
   const { cepLoading, handleCepBlur: cepLookup } = useCepLookup(setForm);
 
   const load = useCallback(async (p = 0) => {
@@ -100,7 +102,27 @@ export function ResponsaveisPage() {
   };
 
   const save = async () => {
-    if (!form.nome.trim()) { setFeedback({ tipo: "alerta", mensagem: "Informe o nome." }); return; }
+    // Esta tela tem 3 telefones, 2 e-mails, CPF e CEP espalhados em abas. Uma
+    // caixa de alerta dizendo "informe o nome" nao ajuda a achar o campo.
+    const e = {};
+    if (!form.nome.trim()) e.nome = "Informe o nome do responsável.";
+    if (form.cpf && !cpfValido(form.cpf)) e.cpf = "CPF inválido. Confira os números.";
+    if (!emailValido(form.email)) e.email = "E-mail inválido.";
+    if (!emailValido(form.emailAlternativo)) e.emailAlternativo = "E-mail alternativo inválido.";
+    if (!telefoneValido(form.telefone)) e.telefone = "Telefone precisa de DDD e número.";
+    if (!telefoneValido(form.telefone2)) e.telefone2 = "Telefone precisa de DDD e número.";
+    if (!telefoneValido(form.whatsapp)) e.whatsapp = "WhatsApp precisa de DDD e número.";
+    if (!cepValido(form.cep)) e.cep = "CEP deve ter 8 dígitos.";
+    if (Object.keys(e).length > 0) {
+      setErros(e);
+      const abaDoCampo = {
+        email: "contato", emailAlternativo: "contato", telefone: "contato",
+        telefone2: "contato", whatsapp: "contato", cep: "endereco",
+      };
+      setActiveTab(abaDoCampo[Object.keys(e)[0]] || "pessoal");
+      return;
+    }
+    setErros({});
     setSaving(true);
     try {
       const payload = { ...form };
@@ -307,32 +329,48 @@ export function ResponsaveisPage() {
             {activeTab === "pessoal" && (
               <div className="form-grid">
                 <div className="form-field">
-                  <label className="form-label required">Nome Completo</label>
+                  <label className="form-label required" htmlFor="resp-nome">Nome Completo</label>
                   <input
-                    className="form-input"
+                    id="resp-nome"
+                    className={`form-input ${erros.nome ? "error" : ""}`}
                     value={form.nome}
-                    onChange={f("nome")}
+                    onChange={(e) => { f("nome")(e); if (erros.nome) setErros((p) => ({ ...p, nome: "" })); }}
                     placeholder="Nome completo do responsável"
+                    maxLength={120}
+                    aria-invalid={erros.nome ? "true" : undefined}
                   />
+                  {erros.nome && <span className="form-error">{erros.nome}</span>}
                 </div>
                 <div className="form-grid-2">
                   <div className="form-field">
-                    <label className="form-label">CPF</label>
-                    <input className="form-input" value={form.cpf} onChange={f("cpf")} placeholder="000.000.000-00" />
+                    <label className="form-label" htmlFor="resp-cpf">CPF</label>
+                    <input
+                      id="resp-cpf"
+                      className={`form-input ${erros.cpf ? "error" : ""}`}
+                      value={form.cpf}
+                      onChange={(e) => {
+                        setForm((prev) => ({ ...prev, cpf: formatarCpf(e.target.value) }));
+                        if (erros.cpf) setErros((p) => ({ ...p, cpf: "" }));
+                      }}
+                      placeholder="000.000.000-00"
+                      maxLength={14}
+                      aria-invalid={erros.cpf ? "true" : undefined}
+                    />
+                    {erros.cpf && <span className="form-error">{erros.cpf}</span>}
                   </div>
                   <div className="form-field">
-                    <label className="form-label">RG</label>
-                    <input className="form-input" value={form.rg} onChange={f("rg")} placeholder="0000000-0" />
+                    <label className="form-label" htmlFor="responsaveis-rg">RG</label>
+                    <input id="responsaveis-rg" className="form-input" value={form.rg} onChange={f("rg")} placeholder="0000000-0" />
                   </div>
                 </div>
                 <div className="form-grid-2">
                   <div className="form-field">
-                    <label className="form-label">Data de Nascimento</label>
-                    <input className="form-input" type="date" value={form.dataNascimento} onChange={f("dataNascimento")} />
+                    <label className="form-label" htmlFor="responsaveis-data-nascimento">Data de Nascimento</label>
+                    <input id="responsaveis-data-nascimento" className="form-input" type="date" value={form.dataNascimento} onChange={f("dataNascimento")} />
                   </div>
                   <div className="form-field">
-                    <label className="form-label">Sexo</label>
-                    <select className="form-select" value={form.sexo} onChange={f("sexo")}>
+                    <label className="form-label" htmlFor="responsaveis-sexo">Sexo</label>
+                    <select id="responsaveis-sexo" className="form-select" value={form.sexo} onChange={f("sexo")}>
                       <option value="">Selecione</option>
                       <option value="M">Masculino</option>
                       <option value="F">Feminino</option>
@@ -342,20 +380,20 @@ export function ResponsaveisPage() {
                 </div>
                 <div className="form-grid-2">
                   <div className="form-field">
-                    <label className="form-label">Estado Civil</label>
-                    <select className="form-select" value={form.estadoCivil} onChange={f("estadoCivil")}>
+                    <label className="form-label" htmlFor="responsaveis-estado-civil">Estado Civil</label>
+                    <select id="responsaveis-estado-civil" className="form-select" value={form.estadoCivil} onChange={f("estadoCivil")}>
                       <option value="">Selecione</option>
                       {ESTADOS_CIVIS.map((e) => <option key={e} value={e}>{e}</option>)}
                     </select>
                   </div>
                   <div className="form-field">
-                    <label className="form-label">Profissão</label>
-                    <input className="form-input" value={form.profissao} onChange={f("profissao")} placeholder="Ex: Engenheiro, Professor..." />
+                    <label className="form-label" htmlFor="responsaveis-profissao">Profissão</label>
+                    <input id="responsaveis-profissao" className="form-input" value={form.profissao} onChange={f("profissao")} placeholder="Ex: Engenheiro, Professor..." />
                   </div>
                 </div>
                 <div className="form-field">
-                  <label className="form-label">Empresa / Organização</label>
-                  <input className="form-input" value={form.empresa} onChange={f("empresa")} placeholder="Nome da empresa ou organização" />
+                  <label className="form-label" htmlFor="responsaveis-empresa">Empresa / Organização</label>
+                  <input id="responsaveis-empresa" className="form-input" value={form.empresa} onChange={f("empresa")} placeholder="Nome da empresa ou organização" />
                 </div>
               </div>
             )}
@@ -364,25 +402,81 @@ export function ResponsaveisPage() {
             {activeTab === "contato" && (
               <div className="form-grid">
                 <div className="form-field">
-                  <label className="form-label">E-mail Principal</label>
-                  <input className="form-input" type="email" value={form.email} onChange={f("email")} placeholder="email@exemplo.com" />
+                  <label className="form-label" htmlFor="resp-email">E-mail Principal</label>
+                    <input
+                      id="resp-email"
+                      className={`form-input ${erros.email ? "error" : ""}`}
+                      type="email"
+                      value={form.email}
+                      onChange={(e) => { f("email")(e); if (erros.email) setErros((p) => ({ ...p, email: "" })); }}
+                      placeholder="email@exemplo.com"
+                      maxLength={160}
+                      aria-invalid={erros.email ? "true" : undefined}
+                    />
+                    {erros.email && <span className="form-error">{erros.email}</span>}
                 </div>
                 <div className="form-field">
-                  <label className="form-label">E-mail Alternativo</label>
-                  <input className="form-input" type="email" value={form.emailAlternativo} onChange={f("emailAlternativo")} placeholder="outro@exemplo.com" />
+                  <label className="form-label" htmlFor="resp-email-alt">E-mail Alternativo</label>
+                    <input
+                      id="resp-email-alt"
+                      className={`form-input ${erros.emailAlternativo ? "error" : ""}`}
+                      type="email"
+                      value={form.emailAlternativo}
+                      onChange={(e) => { f("emailAlternativo")(e); if (erros.emailAlternativo) setErros((p) => ({ ...p, emailAlternativo: "" })); }}
+                      placeholder="outro@exemplo.com"
+                      maxLength={160}
+                      aria-invalid={erros.emailAlternativo ? "true" : undefined}
+                    />
+                    {erros.emailAlternativo && <span className="form-error">{erros.emailAlternativo}</span>}
                 </div>
                 <div className="form-grid-3">
                   <div className="form-field">
-                    <label className="form-label">Telefone Principal</label>
-                    <input className="form-input" value={form.telefone} onChange={f("telefone")} placeholder="(00) 00000-0000" />
+                    <label className="form-label" htmlFor="resp-telefone">Telefone Principal</label>
+                    <input
+                      id="resp-telefone"
+                      className={`form-input ${erros.telefone ? "error" : ""}`}
+                      value={form.telefone}
+                      onChange={(e) => {
+                        setForm((prev) => ({ ...prev, telefone: formatarTelefone(e.target.value) }));
+                        if (erros.telefone) setErros((p) => ({ ...p, telefone: "" }));
+                      }}
+                      placeholder="(27) 99999-0000"
+                      maxLength={16}
+                      aria-invalid={erros.telefone ? "true" : undefined}
+                    />
+                    {erros.telefone && <span className="form-error">{erros.telefone}</span>}
                   </div>
                   <div className="form-field">
-                    <label className="form-label">Telefone 2</label>
-                    <input className="form-input" value={form.telefone2} onChange={f("telefone2")} placeholder="(00) 00000-0000" />
+                    <label className="form-label" htmlFor="resp-telefone2">Telefone 2</label>
+                    <input
+                      id="resp-telefone2"
+                      className={`form-input ${erros.telefone2 ? "error" : ""}`}
+                      value={form.telefone2}
+                      onChange={(e) => {
+                        setForm((prev) => ({ ...prev, telefone2: formatarTelefone(e.target.value) }));
+                        if (erros.telefone2) setErros((p) => ({ ...p, telefone2: "" }));
+                      }}
+                      placeholder="(27) 3333-0000"
+                      maxLength={16}
+                      aria-invalid={erros.telefone2 ? "true" : undefined}
+                    />
+                    {erros.telefone2 && <span className="form-error">{erros.telefone2}</span>}
                   </div>
                   <div className="form-field">
-                    <label className="form-label">WhatsApp</label>
-                    <input className="form-input" value={form.whatsapp} onChange={f("whatsapp")} placeholder="(00) 00000-0000" />
+                    <label className="form-label" htmlFor="resp-whatsapp">WhatsApp</label>
+                    <input
+                      id="resp-whatsapp"
+                      className={`form-input ${erros.whatsapp ? "error" : ""}`}
+                      value={form.whatsapp}
+                      onChange={(e) => {
+                        setForm((prev) => ({ ...prev, whatsapp: formatarTelefone(e.target.value) }));
+                        if (erros.whatsapp) setErros((p) => ({ ...p, whatsapp: "" }));
+                      }}
+                      placeholder="(27) 99999-0000"
+                      maxLength={16}
+                      aria-invalid={erros.whatsapp ? "true" : undefined}
+                    />
+                    {erros.whatsapp && <span className="form-error">{erros.whatsapp}</span>}
                   </div>
                 </div>
               </div>
@@ -393,12 +487,16 @@ export function ResponsaveisPage() {
               <div className="form-grid">
                 <div className="form-grid-2">
                   <div className="form-field">
-                    <label className="form-label">CEP</label>
+                    <label className="form-label" htmlFor="resp-cep">CEP</label>
                     <div style={{ position: "relative" }}>
                       <input
-                        className="form-input"
+                        id="resp-cep"
+                        className={`form-input ${erros.cep ? "error" : ""}`}
                         value={form.cep}
-                        onChange={f("cep")}
+                        onChange={(e) => {
+                          setForm((prev) => ({ ...prev, cep: formatarCep(e.target.value) }));
+                          if (erros.cep) setErros((p) => ({ ...p, cep: "" }));
+                        }}
                         onBlur={(e) => cepLookup(e.target.value)}
                         placeholder="00000-000"
                         maxLength={9}
@@ -412,32 +510,33 @@ export function ResponsaveisPage() {
                         </span>
                       )}
                     </div>
+                    {erros.cep && <span className="form-error">{erros.cep}</span>}
                   </div>
                   <div className="form-field">
-                    <label className="form-label">Número</label>
+                    <label className="form-label" htmlFor="resp-numero">Número</label>
                     <input className="form-input" value={form.numeroEndereco} onChange={f("numeroEndereco")} placeholder="Nº" />
                   </div>
                 </div>
                 <div className="form-field">
-                  <label className="form-label">Logradouro</label>
-                  <input className="form-input" value={form.logradouro} onChange={f("logradouro")} placeholder="Rua, Avenida, Travessa..." />
+                  <label className="form-label" htmlFor="responsaveis-logradouro">Logradouro</label>
+                  <input id="responsaveis-logradouro" className="form-input" value={form.logradouro} onChange={f("logradouro")} placeholder="Rua, Avenida, Travessa..." />
                 </div>
                 <div className="form-field">
-                  <label className="form-label">Complemento</label>
-                  <input className="form-input" value={form.complemento} onChange={f("complemento")} placeholder="Apto, Bloco, Sala..." />
+                  <label className="form-label" htmlFor="responsaveis-complemento">Complemento</label>
+                  <input id="responsaveis-complemento" className="form-input" value={form.complemento} onChange={f("complemento")} placeholder="Apto, Bloco, Sala..." />
                 </div>
                 <div className="form-grid-3">
                   <div className="form-field">
-                    <label className="form-label">Bairro</label>
-                    <input className="form-input" value={form.bairro} onChange={f("bairro")} />
+                    <label className="form-label" htmlFor="responsaveis-bairro">Bairro</label>
+                    <input id="responsaveis-bairro" className="form-input" value={form.bairro} onChange={f("bairro")} />
                   </div>
                   <div className="form-field">
-                    <label className="form-label">Cidade</label>
-                    <input className="form-input" value={form.cidade} onChange={f("cidade")} />
+                    <label className="form-label" htmlFor="responsaveis-cidade">Cidade</label>
+                    <input id="responsaveis-cidade" className="form-input" value={form.cidade} onChange={f("cidade")} />
                   </div>
                   <div className="form-field">
-                    <label className="form-label">Estado</label>
-                    <select className="form-select" value={form.estado} onChange={f("estado")}>
+                    <label className="form-label" htmlFor="responsaveis-estado">Estado</label>
+                    <select id="responsaveis-estado" className="form-select" value={form.estado} onChange={f("estado")}>
                       <option value="">UF</option>
                       {ESTADOS_BR.map((e) => <option key={e} value={e}>{e}</option>)}
                     </select>
@@ -498,8 +597,8 @@ export function ResponsaveisPage() {
             {activeTab === "observacoes" && (
               <div className="form-grid">
                 <div className="form-field">
-                  <label className="form-label">Observações</label>
-                  <textarea
+                  <label className="form-label" htmlFor="responsaveis-observacoes">Observações</label>
+                  <textarea id="responsaveis-observacoes"
                     className="form-input"
                     value={form.observacoes}
                     onChange={f("observacoes")}

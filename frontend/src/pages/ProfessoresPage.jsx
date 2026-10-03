@@ -4,6 +4,7 @@ import { Modal } from "../components/Modal";
 import { Pagination } from "../components/Pagination";
 import { Icon } from "../components/Icon";
 import { Feedback } from "../components/access/Feedback";
+import { formatarCpf, cpfValido, formatarTelefone, telefoneValido, emailValido } from "../utils/documento";
 
 const PAGE_SIZE = 20;
 const STATUS_OPTS = ["ativo", "inativo", "licença"];
@@ -24,6 +25,7 @@ export function ProfessoresPage() {
   const [editItem, setEditItem] = useState(null);
   const [form, setForm] = useState(EMPTY_FORM);
   const [saving, setSaving] = useState(false);
+  const [erros, setErros] = useState({});
   const [deleteId, setDeleteId] = useState(null);
 
   const load = useCallback(async (p = 0) => {
@@ -54,7 +56,15 @@ export function ProfessoresPage() {
   };
 
   const save = async () => {
-    if (!form.nome.trim()) { setFeedback({ tipo: "alerta", mensagem: "Informe o nome." }); return; }
+    // Erro no proprio campo: a caixa de alerta do sistema nao diz qual campo
+    // esta errado, e esta tela tem CPF, e-mail e dois telefones.
+    const e = {};
+    if (!form.nome.trim()) e.nome = "Informe o nome do professor.";
+    if (form.cpf && !cpfValido(form.cpf)) e.cpf = "CPF inválido. Confira os números.";
+    if (!emailValido(form.email)) e.email = "E-mail inválido.";
+    if (!telefoneValido(form.telefone)) e.telefone = "Telefone precisa de DDD e número.";
+    if (Object.keys(e).length > 0) { setErros(e); return; }
+    setErros({});
     setSaving(true);
     try {
       if (editItem) await api.put(`/professores/${editItem.id}`, form);
@@ -143,30 +153,81 @@ export function ProfessoresPage() {
           <button className="btn btn-brand" onClick={save} disabled={saving}>{saving ? "Salvando..." : "Salvar"}</button></>}>
         <div className="form-grid">
           <div className="form-field">
-            <label className="form-label required">Nome Completo</label>
-            <input className="form-input" value={form.nome} onChange={f("nome")} placeholder="Nome do professor" />
+            <label className="form-label required" htmlFor="prof-nome">Nome Completo</label>
+            <input
+              id="prof-nome"
+              className={`form-input ${erros.nome ? "error" : ""}`}
+              value={form.nome}
+              onChange={(e) => { f("nome")(e); if (erros.nome) setErros((p) => ({ ...p, nome: "" })); }}
+              placeholder="Nome do professor"
+              maxLength={120}
+              aria-invalid={erros.nome ? "true" : undefined}
+            />
+            {erros.nome && <span className="form-error">{erros.nome}</span>}
           </div>
           <div className="form-grid-2">
-            <div className="form-field"><label className="form-label">CPF</label>
-              <input className="form-input" value={form.cpf} onChange={f("cpf")} placeholder="000.000.000-00" /></div>
-            <div className="form-field"><label className="form-label">Telefone</label>
-              <input className="form-input" value={form.telefone} onChange={f("telefone")} placeholder="(00) 00000-0000" /></div>
+            <div className="form-field">
+              <label className="form-label" htmlFor="prof-cpf">CPF</label>
+              <input
+                id="prof-cpf"
+                className={`form-input ${erros.cpf ? "error" : ""}`}
+                value={form.cpf}
+                onChange={(e) => {
+                  setForm((prev) => ({ ...prev, cpf: formatarCpf(e.target.value) }));
+                  if (erros.cpf) setErros((p) => ({ ...p, cpf: "" }));
+                }}
+                placeholder="000.000.000-00"
+                maxLength={14}
+                aria-invalid={erros.cpf ? "true" : undefined}
+              />
+              {erros.cpf && <span className="form-error">{erros.cpf}</span>}
+            </div>
+            <div className="form-field">
+              <label className="form-label" htmlFor="prof-telefone">Telefone</label>
+              <input
+                id="prof-telefone"
+                className={`form-input ${erros.telefone ? "error" : ""}`}
+                value={form.telefone}
+                onChange={(e) => {
+                  setForm((prev) => ({ ...prev, telefone: formatarTelefone(e.target.value) }));
+                  if (erros.telefone) setErros((p) => ({ ...p, telefone: "" }));
+                }}
+                placeholder="(27) 99999-0000"
+                maxLength={16}
+                aria-invalid={erros.telefone ? "true" : undefined}
+              />
+              {erros.telefone && <span className="form-error">{erros.telefone}</span>}
+            </div>
           </div>
-          <div className="form-field"><label className="form-label">E-mail</label>
-            <input className="form-input" type="email" value={form.email} onChange={f("email")} placeholder="professor@escola.com" /></div>
+          <div className="form-field">
+            <label className="form-label" htmlFor="prof-email">E-mail</label>
+            <input
+              id="prof-email"
+              className={`form-input ${erros.email ? "error" : ""}`}
+              type="email"
+              value={form.email}
+              onChange={(e) => { f("email")(e); if (erros.email) setErros((p) => ({ ...p, email: "" })); }}
+              placeholder="professor@escola.com"
+              maxLength={160}
+              aria-invalid={erros.email ? "true" : undefined}
+            />
+            {erros.email && <span className="form-error">{erros.email}</span>}
+          </div>
           <div className="form-grid-2">
-            <div className="form-field"><label className="form-label">Especialidade</label>
-              <input className="form-input" value={form.especialidade} onChange={f("especialidade")} placeholder="Ex: Matemática" /></div>
-            <div className="form-field"><label className="form-label">Status</label>
-              <select className="form-select" value={form.status} onChange={f("status")}>
+            <div className="form-field"><label className="form-label" htmlFor="prof-especialidade">Especialidade</label>
+              <input id="prof-especialidade" className="form-input" value={form.especialidade} onChange={f("especialidade")} placeholder="Ex: Matemática" maxLength={120} /></div>
+            <div className="form-field"><label className="form-label" htmlFor="prof-status">Status</label>
+              <select id="prof-status" className="form-select" value={form.status} onChange={f("status")}>
                 {STATUS_OPTS.map(s => <option key={s} value={s}>{s.charAt(0).toUpperCase() + s.slice(1)}</option>)}
               </select></div>
           </div>
           <div className="form-grid-2">
-            <div className="form-field"><label className="form-label">Data de Nascimento</label>
-              <input className="form-input" type="date" value={form.dataNascimento} onChange={f("dataNascimento")} /></div>
-            <div className="form-field"><label className="form-label">Data de Contratação</label>
-              <input className="form-input" type="date" value={form.dataContratacao} onChange={f("dataContratacao")} /></div>
+            <div className="form-field"><label className="form-label" htmlFor="prof-nascimento">Data de Nascimento</label>
+              <input id="prof-nascimento" className="form-input" type="date" max={new Date().toISOString().slice(0, 10)} value={form.dataNascimento} onChange={f("dataNascimento")} /></div>
+            {/* Contratacao futura e recusada pelo backend: professor com admissao
+                 a frente apareceria na lista de quem pode lancar nota hoje. */}
+            <div className="form-field"><label className="form-label" htmlFor="prof-contratacao">Data de Contratação</label>
+              <input id="prof-contratacao" className="form-input" type="date" max={new Date().toISOString().slice(0, 10)} value={form.dataContratacao} onChange={f("dataContratacao")} /></div>
           </div>
         </div>
       </Modal>

@@ -6,14 +6,20 @@ import { Icon } from "../components/Icon";
 import { Feedback } from "../components/access/Feedback";
 
 const PAGE_SIZE = 20;
-const TURNOS = ["Manhã", "Tarde", "Noite", "Integral"];
+// Valor canonico (minusculo, sem acento) + rotulo. A tela gravava "Manhã"
+// enquanto o banco e o padrao do backend usavam "manha": duas grafias na mesma
+// coluna, dois grupos em qualquer relatorio por turno, e o selo colorido nao
+// reconhecia nenhuma turma vinda do seed.
+const TURNOS = ["manha", "tarde", "noite", "integral"];
+const TURNO_LABELS = { manha: "Manhã", tarde: "Tarde", noite: "Noite", integral: "Integral" };
+const TURNO_BADGE = { manha: "badge-info", tarde: "badge-warning", noite: "badge-secondary", integral: "badge-brand" };
 const STATUS_OPTS = ["planejada", "em_andamento", "encerrada", "suspensa"];
 const STATUS_LABELS = { planejada: "Planejada", em_andamento: "Em andamento", encerrada: "Encerrada", suspensa: "Suspensa" };
 const STATUS_BADGE = { planejada: "badge-info", em_andamento: "badge-success", encerrada: "badge-secondary", suspensa: "badge-warning" };
 
 const EMPTY_FORM = {
   nome: "", cursoId: "", anoLetivo: new Date().getFullYear().toString(),
-  turno: "Manhã", professorResponsavel: "", capacidadeMaxima: "",
+  turno: "manha", professorResponsavel: "", capacidadeMaxima: "",
   dataInicio: "", dataFim: "", status: "planejada", ativa: true,
 };
 
@@ -66,7 +72,7 @@ export function TurmasPage() {
       nome: item.nome || "",
       cursoId: item.cursoId || "",
       anoLetivo: item.anoLetivo || new Date().getFullYear(),
-      turno: item.turno || "Manhã",
+      turno: item.turno || "manha",
       professorResponsavel: item.professorResponsavel || "",
       capacidadeMaxima: item.capacidadeMaxima ?? "",
       dataInicio: item.dataInicio || "",
@@ -118,9 +124,15 @@ export function TurmasPage() {
   const f = (k) => (e) => setForm((prev) => ({ ...prev, [k]: e.target.type === "checkbox" ? e.target.checked : e.target.value }));
   const getCursoNome = (id) => cursos.find((c) => c.id === id)?.nome || "—";
 
+  // Aceita o valor canonico e tambem a grafia antiga, para a turma que ficou
+  // numa base nao migrada ainda aparecer com o rotulo certo.
   const turnoBadge = (t) => {
-    const map = { "Manhã": "badge-info", "Tarde": "badge-warning", "Noite": "badge-secondary", "Integral": "badge-brand" };
-    return <span className={`badge ${map[t] || "badge-secondary"}`}>{t}</span>;
+    const chave = (t || "").toLowerCase().replace("ã", "a");
+    return (
+      <span className={`badge ${TURNO_BADGE[chave] || "badge-secondary"}`}>
+        {TURNO_LABELS[chave] || t || "—"}
+      </span>
+    );
   };
 
   const currentYear = new Date().getFullYear();
@@ -246,53 +258,53 @@ export function TurmasPage() {
       >
         <div className="form-grid">
           <div className="form-field">
-            <label className="form-label required">Nome da Turma</label>
-            <input className="form-input" value={form.nome} onChange={f("nome")} placeholder="Ex: 1º Ano A" />
+            <label className="form-label required" htmlFor="turmas-nome">Nome da Turma</label>
+            <input id="turmas-nome" className="form-input" value={form.nome} onChange={f("nome")} placeholder="Ex: 1º Ano A" />
           </div>
           <div className="form-field">
-            <label className="form-label required">Curso</label>
-            <select className="form-select" value={form.cursoId} onChange={f("cursoId")}>
+            <label className="form-label required" htmlFor="turmas-curso-id">Curso</label>
+            <select id="turmas-curso-id" className="form-select" value={form.cursoId} onChange={f("cursoId")}>
               <option value="">Selecione o curso</option>
               {cursos.map((c) => <option key={c.id} value={c.id}>{c.nome}</option>)}
             </select>
           </div>
           <div className="form-grid-2">
             <div className="form-field">
-              <label className="form-label required">Ano Letivo</label>
-              <select className="form-select" value={form.anoLetivo} onChange={f("anoLetivo")}>
+              <label className="form-label required" htmlFor="turmas-ano-letivo">Ano Letivo</label>
+              <select id="turmas-ano-letivo" className="form-select" value={form.anoLetivo} onChange={f("anoLetivo")}>
                 {years.map((y) => <option key={y} value={y}>{y}</option>)}
               </select>
             </div>
             <div className="form-field">
-              <label className="form-label">Turno</label>
-              <select className="form-select" value={form.turno} onChange={f("turno")}>
-                {TURNOS.map((t) => <option key={t} value={t}>{t}</option>)}
+              <label className="form-label" htmlFor="turmas-turno">Turno</label>
+              <select id="turmas-turno" className="form-select" value={form.turno} onChange={f("turno")}>
+                {TURNOS.map((t) => <option key={t} value={t}>{TURNO_LABELS[t]}</option>)}
               </select>
             </div>
           </div>
           <div className="form-grid-2">
             <div className="form-field">
-              <label className="form-label">Data de Início</label>
-              <input className="form-input" type="date" value={form.dataInicio} onChange={f("dataInicio")} />
+              <label className="form-label" htmlFor="turmas-data-inicio">Data de Início</label>
+              <input id="turmas-data-inicio" className="form-input" type="date" value={form.dataInicio} onChange={f("dataInicio")} />
             </div>
             <div className="form-field">
-              <label className="form-label">Data de Fim</label>
-              <input className="form-input" type="date" value={form.dataFim} onChange={f("dataFim")} />
+              <label className="form-label" htmlFor="turmas-data-fim">Data de Fim</label>
+              <input id="turmas-data-fim" className="form-input" type="date" value={form.dataFim} onChange={f("dataFim")} />
             </div>
           </div>
           <div className="form-grid-2">
             <div className="form-field">
-              <label className="form-label">Professor Responsável</label>
-              <input className="form-input" value={form.professorResponsavel} onChange={f("professorResponsavel")} placeholder="Nome do professor" />
+              <label className="form-label" htmlFor="turmas-professor-responsavel">Professor Responsável</label>
+              <input id="turmas-professor-responsavel" className="form-input" value={form.professorResponsavel} onChange={f("professorResponsavel")} placeholder="Nome do professor" />
             </div>
             <div className="form-field">
-              <label className="form-label">Capacidade (alunos)</label>
-              <input className="form-input" type="number" min="1" value={form.capacidadeMaxima} onChange={f("capacidadeMaxima")} placeholder="40" />
+              <label className="form-label" htmlFor="turmas-capacidade-maxima">Capacidade (alunos)</label>
+              <input id="turmas-capacidade-maxima" className="form-input" type="number" min="1" value={form.capacidadeMaxima} onChange={f("capacidadeMaxima")} placeholder="40" />
             </div>
           </div>
           <div className="form-field">
-            <label className="form-label">Status</label>
-            <select className="form-select" value={form.status} onChange={f("status")}>
+            <label className="form-label" htmlFor="turmas-status">Status</label>
+            <select id="turmas-status" className="form-select" value={form.status} onChange={f("status")}>
               {STATUS_OPTS.map(s => <option key={s} value={s}>{STATUS_LABELS[s]}</option>)}
             </select>
           </div>
