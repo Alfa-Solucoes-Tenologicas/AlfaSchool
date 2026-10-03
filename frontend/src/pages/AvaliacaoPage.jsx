@@ -125,7 +125,6 @@ function LancarNotasModal({ avaliacao, turmaLabel, disciplinaLabel, onClose, onS
   const [notas, setNotas]   = useState({});
   const [obsMap, setObsMap] = useState({});
   const [loading, setLoading] = useState(true);
-  const [feedback, setFeedback] = useState(null);
   const [saving, setSaving]   = useState(false);
   const [error, setError]     = useState("");
 
@@ -608,8 +607,8 @@ function AvaliacaoFormModal({ avaliacao, turmas, disciplinas, onClose, onSaved }
       {tab === "conteudo" && (
         <div>
           <div className="form-field" style={{ marginBottom: "1rem" }}>
-            <label className="form-label">Descrição / Enunciado da Avaliação</label>
-            <textarea
+            <label className="form-label" htmlFor="avaliacao-descricao">Descrição / Enunciado da Avaliação</label>
+            <textarea id="avaliacao-descricao"
               className="form-input"
               style={{ minHeight: "120px", resize: "vertical", fontFamily: "inherit" }}
               placeholder="Descreva o conteúdo, escopo e instruções da avaliação..."
@@ -618,8 +617,8 @@ function AvaliacaoFormModal({ avaliacao, turmas, disciplinas, onClose, onSaved }
             />
           </div>
           <div className="form-field">
-            <label className="form-label">Critérios de Avaliação e Rubrica</label>
-            <textarea
+            <label className="form-label" htmlFor="avaliacao-criterios">Critérios de Avaliação e Rubrica</label>
+            <textarea id="avaliacao-criterios"
               className="form-input"
               style={{ minHeight: "140px", resize: "vertical", fontFamily: "inherit" }}
               placeholder="Descreva os critérios, competências avaliadas e rubricas de pontuação..."
@@ -646,13 +645,18 @@ function AvaliacaoFormModal({ avaliacao, turmas, disciplinas, onClose, onSaved }
 
 function DeleteModal({ avaliacao, onClose, onDeleted }) {
   const [deleting, setDeleting] = useState(false);
+  // O catch chamava setFeedback, que nao existe neste componente: a exclusao
+  // que falhava lancava ReferenceError e o usuario nao via erro nenhum — a
+  // avaliacao continuava na lista sem explicacao.
+  const [erro, setErro] = useState("");
   const confirm = async () => {
     setDeleting(true);
+    setErro("");
     try {
       await api.delete(`/avaliacoes/${avaliacao.id}`);
       onDeleted?.();
       onClose();
-    } catch (e) { setFeedback({ tipo: "erro", mensagem: e.message }); }
+    } catch (e) { setErro(e.message); }
     finally { setDeleting(false); }
   };
   return (
@@ -680,6 +684,7 @@ function DeleteModal({ avaliacao, onClose, onDeleted }) {
           Esta ação é irreversível. Todas as notas lançadas para esta avaliação
           também serão excluídas logicamente.
         </p>
+        {erro && <p className="form-error" style={{ marginTop: "0.5rem" }}>{erro}</p>}
       </div>
     </Modal>
   );
@@ -711,6 +716,10 @@ export function AvaliacaoPage() {
   // UI state
   const [loading,    setLoading]    = useState(false);
   const [error,      setError]      = useState("");
+  // Esta dupla NAO existia, mas o <Feedback> no inicio do return ja a usava:
+  // referencia a identificador inexistente lanca ReferenceError durante o
+  // render, e a tela de Avaliacoes nao abria de jeito nenhum.
+  const [feedback,   setFeedback]   = useState(null);
 
   // Modals
   const [modalForm,    setModalForm]    = useState(null); // avaliacao obj or {} for new
@@ -784,9 +793,11 @@ export function AvaliacaoPage() {
       (notasCounts[a.id] ?? 0) < turmaAlunos
     ).length;
 
-    const corrected = avaliacoes.filter(a => a.status === "corrigida");
-    // We'd need all notas for proper media — approximate from what we have
-    // For simplicity show based on page data
+    // Media geral e taxa de aprovacao ficam em "—" porque esta tela carrega
+    // uma pagina de avaliacoes, nao as notas: calcular sobre a pagina daria um
+    // numero que muda quando o usuario vira a pagina, o que e' pior que nao
+    // mostrar nada. Fechar isso pede um endpoint de agregado no backend —
+    // esta' registrado como pendencia, nao e' para ser estimado aqui.
     const mediaGeral = "—";
     const taxaAprov  = "—";
 
@@ -840,8 +851,8 @@ export function AvaliacaoPage() {
         <div className="card-body">
           <div className="filter-bar" style={{ flexWrap: "wrap" }}>
             <div className="form-field" style={{ flex: "1 1 160px" }}>
-              <label className="form-label">Turma</label>
-              <select
+              <label className="form-label" htmlFor="avaliacao-filter-turma-id">Turma</label>
+              <select id="avaliacao-filter-turma-id"
                 className="form-select"
                 value={filterTurmaId}
                 onChange={e => { setFilterTurmaId(e.target.value); setFilterDisciplinaId(""); }}
@@ -853,8 +864,8 @@ export function AvaliacaoPage() {
               </select>
             </div>
             <div className="form-field" style={{ flex: "1 1 160px" }}>
-              <label className="form-label">Disciplina</label>
-              <select
+              <label className="form-label" htmlFor="avaliacao-filter-disciplina-id">Disciplina</label>
+              <select id="avaliacao-filter-disciplina-id"
                 className="form-select"
                 value={filterDisciplinaId}
                 onChange={e => setFilterDisciplinaId(e.target.value)}
@@ -864,22 +875,22 @@ export function AvaliacaoPage() {
               </select>
             </div>
             <div className="form-field" style={{ flex: "1 1 130px" }}>
-              <label className="form-label">Período</label>
-              <select className="form-select" value={filterPeriodo} onChange={e => setFilterPeriodo(e.target.value)}>
+              <label className="form-label" htmlFor="avaliacao-filter-periodo">Período</label>
+              <select id="avaliacao-filter-periodo" className="form-select" value={filterPeriodo} onChange={e => setFilterPeriodo(e.target.value)}>
                 <option value="">Todos</option>
                 {PERIODOS.map(p => <option key={p.value} value={p.value}>{p.label}</option>)}
               </select>
             </div>
             <div className="form-field" style={{ flex: "1 1 130px" }}>
-              <label className="form-label">Tipo</label>
-              <select className="form-select" value={filterTipo} onChange={e => setFilterTipo(e.target.value)}>
+              <label className="form-label" htmlFor="avaliacao-filter-tipo">Tipo</label>
+              <select id="avaliacao-filter-tipo" className="form-select" value={filterTipo} onChange={e => setFilterTipo(e.target.value)}>
                 <option value="">Todos</option>
                 {TIPOS.map(t => <option key={t.value} value={t.value}>{t.label}</option>)}
               </select>
             </div>
             <div className="form-field" style={{ flex: "1 1 120px" }}>
-              <label className="form-label">Status</label>
-              <select className="form-select" value={filterStatus} onChange={e => setFilterStatus(e.target.value)}>
+              <label className="form-label" htmlFor="avaliacao-filter-status">Status</label>
+              <select id="avaliacao-filter-status" className="form-select" value={filterStatus} onChange={e => setFilterStatus(e.target.value)}>
                 <option value="">Todos</option>
                 {STATUS_OPTS.map(s => <option key={s.value} value={s.value}>{s.label}</option>)}
               </select>

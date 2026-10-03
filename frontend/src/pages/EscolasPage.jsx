@@ -147,7 +147,11 @@ export function EscolasPage() {
               <Icon name="Search" size={14} />
               Buscar
             </button>
-            <button className="btn btn-secondary" onClick={() => { setSearch(""); setFilterRede(""); load(0); }}>
+            {/* Nao chame setFilterRede aqui: esta tela nao tem filtro por rede
+                de ensino, e a funcao nunca existiu. O clique lancava
+                ReferenceError depois de limpar o campo e antes de recarregar —
+                a caixa de busca esvaziava e a lista continuava filtrada. */}
+            <button className="btn btn-secondary" onClick={() => { setSearch(""); load(0); }}>
               Limpar
             </button>
           </div>
@@ -232,38 +236,38 @@ export function EscolasPage() {
       >
         <div className="form-grid">
           <div className="form-field">
-            <label className="form-label required">Nome da Escola</label>
-            <input className="form-input" value={form.nome} onChange={f("nome")} placeholder="Nome completo da escola" />
+            <label className="form-label required" htmlFor="escolas-nome">Nome da Escola</label>
+            <input id="escolas-nome" className="form-input" value={form.nome} onChange={f("nome")} placeholder="Nome completo da escola" />
           </div>
           <div className="form-field">
-            <label className="form-label">Endereço</label>
-            <input className="form-input" value={form.endereco} onChange={f("endereco")} placeholder="Rua, número, bairro" />
+            <label className="form-label" htmlFor="escolas-endereco">Endereço</label>
+            <input id="escolas-endereco" className="form-input" value={form.endereco} onChange={f("endereco")} placeholder="Rua, número, bairro" />
           </div>
           <div className="form-grid-3">
             <div className="form-field">
-              <label className="form-label">Cidade</label>
-              <input className="form-input" value={form.cidade} onChange={f("cidade")} placeholder="Cidade" />
+              <label className="form-label" htmlFor="escolas-cidade">Cidade</label>
+              <input id="escolas-cidade" className="form-input" value={form.cidade} onChange={f("cidade")} placeholder="Cidade" />
             </div>
             <div className="form-field">
-              <label className="form-label">Estado</label>
-              <select className="form-select" value={form.estado} onChange={f("estado")}>
+              <label className="form-label" htmlFor="escolas-estado">Estado</label>
+              <select id="escolas-estado" className="form-select" value={form.estado} onChange={f("estado")}>
                 <option value="">UF</option>
                 {ESTADOS_BR.map((e) => <option key={e} value={e}>{e}</option>)}
               </select>
             </div>
             <div className="form-field">
-              <label className="form-label">CEP</label>
-              <input className="form-input" value={form.cep} onChange={f("cep")} placeholder="00000-000" />
+              <label className="form-label" htmlFor="escolas-cep">CEP</label>
+              <input id="escolas-cep" className="form-input" value={form.cep} onChange={f("cep")} placeholder="00000-000" />
             </div>
           </div>
           <div className="form-grid-2">
             <div className="form-field">
-              <label className="form-label">E-mail</label>
-              <input className="form-input" type="email" value={form.email} onChange={f("email")} />
+              <label className="form-label" htmlFor="escolas-email">E-mail</label>
+              <input id="escolas-email" className="form-input" type="email" value={form.email} onChange={f("email")} />
             </div>
             <div className="form-field">
-              <label className="form-label">Telefone</label>
-              <input className="form-input" value={form.telefone} onChange={f("telefone")} />
+              <label className="form-label" htmlFor="escolas-telefone">Telefone</label>
+              <input id="escolas-telefone" className="form-input" value={form.telefone} onChange={f("telefone")} />
             </div>
           </div>
           <label className="form-checkbox">
