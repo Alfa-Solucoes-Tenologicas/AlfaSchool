@@ -65,14 +65,34 @@ public class GlobalExceptionHandler {
                 .body(ApiResponse.of(405, "Operação não suportada neste endereço.", null));
     }
 
+    /**
+     * A maioria das anotacoes deste projeto traz {@code message} propria, e ela
+     * ja nomeia o campo ("Nome deve ter no maximo 120 caracteres"). Onde nao
+     * traz, o texto padrao e' generico — "nao deve estar em branco" — e sozinho
+     * nao diz em qual dos vinte campos do formulario mexer. Por isso o nome do
+     * campo e' prefixado quando a mensagem nao o menciona.
+     */
     @ExceptionHandler(MethodArgumentNotValidException.class)
     public ResponseEntity<ApiResponse<Object>> handleValidation(MethodArgumentNotValidException exception) {
         String message = exception.getBindingResult().getFieldErrors().stream()
                 .findFirst()
-                .map(error -> error.getDefaultMessage() == null ? "Dados inválidos" : error.getDefaultMessage())
+                .map(GlobalExceptionHandler::descrever)
                 .orElse("Dados inválidos");
 
         return ResponseEntity.badRequest().body(ApiResponse.of(HttpStatus.BAD_REQUEST.value(), message, null));
+    }
+
+    private static String descrever(org.springframework.validation.FieldError erro) {
+        String texto = erro.getDefaultMessage();
+        if (texto == null || texto.isBlank()) {
+            return "Dados inválidos no campo '" + erro.getField() + "'.";
+        }
+        String campo = erro.getField();
+        if (texto.toLowerCase(java.util.Locale.ROOT).contains(campo.toLowerCase(java.util.Locale.ROOT))) {
+            return texto;
+        }
+        return "Campo '" + campo + "': " + texto.substring(0, 1).toLowerCase(java.util.Locale.ROOT)
+                + texto.substring(1);
     }
 
     /** Parametro obrigatorio ausente: diga QUAL, senao quem chama fica adivinhando. */
@@ -119,6 +139,27 @@ public class GlobalExceptionHandler {
                             ? "Um dos campos enviados é maior que o limite permitido."
                             : "O campo '" + campo + "' é maior que o limite permitido.", null));
         }
+        // Chave estrangeira tambem e' 23000, igual a chave duplicada — e as duas
+        // caiam na mesma resposta "Ja existe um registro com esses dados". Mas
+        // FK quebrada e' o OPOSTO de duplicidade: e' um id que NAO existe. O
+        // usuario escolhia uma turma apagada, recebia "ja existe" e ia procurar
+        // um duplicado que nunca houve. O MySQL separa os dois pelo codigo do
+        // erro: 1062 e' duplicata, 1452 e' FK de filho sem pai.
+        //
+        // Isto e' a ultima rede: os services validam a referencia antes de
+        // gravar (ver ReferenciasDoTenant). Chegar aqui significa uma referencia
+        // que escapou dessa validacao, e por isso o codigo de correlacao vai na
+        // mensagem — e' o que liga o relato do usuario a linha do log.
+        int codigoDoBanco = causa instanceof java.sql.SQLException sql ? sql.getErrorCode() : 0;
+        if (codigoDoBanco == FK_SEM_PAI || codigoDoBanco == FK_COM_FILHO) {
+            return ResponseEntity.unprocessableEntity().body(ApiResponse.of(422,
+                    codigoDoBanco == FK_SEM_PAI
+                            ? "Um dos registros vinculados não existe mais. Recarregue a tela e tente de novo. "
+                              + "Código: " + codigo
+                            : "Este registro está em uso por outros cadastros e não pode ser removido. "
+                              + "Código: " + codigo,
+                    null));
+        }
         if (estado != null && estado.startsWith("23")) {
             return ResponseEntity.status(HttpStatus.CONFLICT).body(ApiResponse.of(409,
                     "Já existe um registro com esses dados. Código: " + codigo, null));
@@ -126,6 +167,12 @@ public class GlobalExceptionHandler {
         return ResponseEntity.status(HttpStatus.CONFLICT).body(ApiResponse.of(409,
                 "A operação conflita com dados existentes. Código: " + codigo, null));
     }
+
+    /** MySQL 1452: tentou gravar filho apontando para pai que nao existe. */
+    private static final int FK_SEM_PAI = 1452;
+
+    /** MySQL 1451: tentou apagar pai que ainda tem filho. */
+    private static final int FK_COM_FILHO = 1451;
 
     /**
      * Extrai so' o nome da coluna de "Data too long for column 'cidade' at
