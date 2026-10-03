@@ -113,8 +113,33 @@ api POST /api/v1/access/simulador/chegada-responsavel \
   "{\"pessoaAutorizadaId\":\"$PESSOA_CARLOS\",\"dispositivoId\":\"$LEITOR_RESPONSAVEL\",\"dataHora\":\"$T_CHEGADA\"}" >/dev/null
 FILA=$(api GET "/api/v1/access/retiradas/fila?page=0&size=50")
 RETIRADA_ID=$(echo "$FILA" | jqp data.0.id)
-[ -n "$RETIRADA_ID" ] && ok "retirada aberta na fila ($RETIRADA_ID)" \
-                      || { falha "nenhuma retirada foi aberta"; echo "$FILA" | head -c 400; }
+if [ -n "$RETIRADA_ID" ]; then
+  ok "retirada aberta na fila ($RETIRADA_ID)"
+else
+  # Sem este diagnostico a falha diz apenas "nenhuma retirada foi aberta", e as
+  # causas possiveis sao muito diferentes entre si: o leitor nao reconheceu
+  # ninguem (titular nulo), a autorizacao esta revogada/fora de vigencia, ou uma
+  # restricao judicial barrou. Uma falha intermitente sem estes dados nao da'
+  # para investigar depois — o estado que a produziu ja passou.
+  falha "nenhuma retirada foi aberta"
+  echo "$FILA" | head -c 300
+  echo
+  printf '  \033[33mdiagnostico:\033[0m\n'
+  if [ -n "${MYSQL_PASS:-}" ]; then
+    docker exec -i alfaschool-mysql mysql -uroot -p"$MYSQL_PASS" alfaschool 2>/dev/null <<SQL | sed 's/^/    /'
+SELECT 'ultimo evento' AS o, resultado, titular_tipo, IFNULL(titular_id,'(nulo)') AS titular
+  FROM acc_eventos WHERE origem='SIMULADOR' ORDER BY data_hora DESC LIMIT 1;
+SELECT 'autorizacao' AS o, status, vigencia_inicio, IFNULL(vigencia_fim,'(sem fim)') AS fim,
+       IFNULL(dias_semana,'(todos)') AS dias, deleted
+  FROM acc_autorizacoes_retirada
+ WHERE pessoa_autorizada_id='$PESSOA_CARLOS' AND aluno_id='$ALUNO_PEDRO';
+SELECT 'restricao ativa' AS o, COUNT(*) AS qtd FROM acc_restricoes
+ WHERE ativo=1 AND deleted=0 AND (aluno_id='$ALUNO_PEDRO' OR aluno_id IS NULL);
+SQL
+  else
+    echo "    sem acesso ao mysql para diagnosticar"
+  fi
+fi
 
 passo "3. A chegada do pai NAO pode ter encerrado a permanencia"
 ST=$(api GET "/api/v1/access/permanencia/aluno/$ALUNO_PEDRO?inicio=$HOJE&fim=$HOJE" | jqp data.dias.0.status)

@@ -29,6 +29,7 @@ import org.springframework.web.server.ResponseStatusException;
 
 import java.time.Instant;
 import java.time.LocalDate;
+import java.time.Duration;
 import java.util.ArrayList;
 import java.util.EnumSet;
 import java.util.HashMap;
@@ -49,6 +50,13 @@ import java.util.UUID;
 public class RetiradaService {
 
     private static final Logger log = LoggerFactory.getLogger(RetiradaService.class);
+
+    /**
+     * Folga aceita para horario informado a mao. Relogio de estacao de trabalho
+     * adiantado e' comum na portaria; um minuto absorve isso sem abrir espaco
+     * para registrar saida de amanha.
+     */
+    private static final Duration TOLERANCIA_RELOGIO = Duration.ofMinutes(1);
 
     /** Status em que a retirada ainda ocupa lugar na fila. */
     public static final Set<StatusRetirada> EM_ABERTO =
@@ -496,6 +504,14 @@ public class RetiradaService {
         if (retirada.getEntregueEm() != null && momento.isBefore(retirada.getEntregueEm())) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST,
                     "A saida nao pode ser anterior a entrega");
+        }
+        // Saida no futuro produz permanencia que ainda nao aconteceu — e a
+        // permanencia, uma vez congelada para faturamento, NAO e' recalculada
+        // (regra 7). O minuto de folga absorve relogio de estacao de trabalho
+        // adiantado, que e' comum na portaria.
+        if (momento.isAfter(Instant.now().plus(TOLERANCIA_RELOGIO))) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST,
+                    "A saida nao pode ser registrada com horario no futuro");
         }
         // Sem o modulo de permanencia no ar a saida NAO e' registrada pela
         // metade: melhor recusar em voz alta do que deixar a coordenacao
