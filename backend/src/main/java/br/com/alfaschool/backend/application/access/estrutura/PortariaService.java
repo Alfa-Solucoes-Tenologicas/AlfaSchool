@@ -1,5 +1,6 @@
 package br.com.alfaschool.backend.application.access.estrutura;
 
+import br.com.alfaschool.backend.application.shared.ReferenciasDoTenant;
 import br.com.alfaschool.backend.application.access.estrutura.dto.PortariaRequest;
 import br.com.alfaschool.backend.application.access.estrutura.dto.PortariaResponse;
 import br.com.alfaschool.backend.domain.access.estrutura.AccPortaria;
@@ -21,9 +22,12 @@ import java.util.stream.Collectors;
 public class PortariaService {
 
     private final AccPortariaRepository portariaRepository;
+    private final ReferenciasDoTenant referencias;
 
-    public PortariaService(AccPortariaRepository portariaRepository) {
+    public PortariaService(AccPortariaRepository portariaRepository,
+                           ReferenciasDoTenant referencias) {
         this.portariaRepository = portariaRepository;
+        this.referencias = referencias;
     }
 
     public Page<PortariaResponse> list(UUID unitId, Pageable pageable) {
@@ -41,6 +45,7 @@ public class PortariaService {
     @Transactional
     public PortariaResponse create(PortariaRequest request) {
         UUID tenantId = tenantObrigatorio();
+        referencias.exigirUnidade(tenantId, request.unitId());
         if (portariaRepository.existsByTenantIdAndUnitIdAndNomeIgnoreCaseAndDeletedFalse(
                 tenantId, request.unitId(), request.nome().trim())) {
             throw new ResponseStatusException(HttpStatus.CONFLICT,

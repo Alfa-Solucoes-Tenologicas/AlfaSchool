@@ -2,8 +2,11 @@ package br.com.alfaschool.backend.application.matricula;
 
 import br.com.alfaschool.backend.application.matricula.dto.MatriculaRequest;
 import br.com.alfaschool.backend.application.matricula.dto.MatriculaResponse;
+import br.com.alfaschool.backend.application.shared.ReferenciasDoTenant;
 import br.com.alfaschool.backend.domain.matricula.Matricula;
+import br.com.alfaschool.backend.domain.turma.Turma;
 import br.com.alfaschool.backend.infrastructure.persistence.repository.MatriculaRepository;
+import br.com.alfaschool.backend.infrastructure.persistence.repository.TurmaRepository;
 import br.com.alfaschool.backend.security.filter.TenantContext;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
@@ -20,10 +23,19 @@ import java.util.UUID;
 @Service
 public class MatriculaService {
 
-    private final MatriculaRepository matriculaRepository;
+    /** Matricula ativa ocupa vaga; cancelada e concluida nao. */
+    private static final String STATUS_ATIVA = "ativa";
 
-    public MatriculaService(MatriculaRepository matriculaRepository) {
+    private final MatriculaRepository matriculaRepository;
+    private final TurmaRepository turmaRepository;
+    private final ReferenciasDoTenant referencias;
+
+    public MatriculaService(MatriculaRepository matriculaRepository,
+                            TurmaRepository turmaRepository,
+                            ReferenciasDoTenant referencias) {
         this.matriculaRepository = matriculaRepository;
+        this.turmaRepository = turmaRepository;
+        this.referencias = referencias;
     }
 
     public Page<MatriculaResponse> list(UUID alunoId, UUID turmaId, Pageable pageable) {
@@ -52,9 +64,11 @@ public class MatriculaService {
     @Transactional
     public MatriculaResponse create(MatriculaRequest request) {
         UUID tenantId = requiredTenant();
+        validarReferencias(tenantId, request);
         if (matriculaRepository.existsByTenantIdAndAlunoIdAndTurmaIdAndDeletedFalse(tenantId, request.alunoId(), request.turmaId())) {
             throw new ResponseStatusException(HttpStatus.CONFLICT, "Aluno já matriculado nesta turma");
         }
+        exigirVagaNaTurma(tenantId, request.turmaId(), null);
         Matricula matricula = new Matricula();
         matricula.setTenantId(tenantId);
         matricula.setAlunoId(request.alunoId());
@@ -77,6 +91,18 @@ public class MatriculaService {
         Matricula matricula = matriculaRepository.findById(id)
                 .filter(m -> tenantId.equals(m.getTenantId()) && !Boolean.TRUE.equals(m.getDeleted()))
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Matrícula não encontrada"));
+        validarReferencias(tenantId, request);
+        // O create barrava a matricula repetida e o update nao: bastava editar
+        // uma matricula apontando para o par (aluno, turma) de outra para ter o
+        // mesmo aluno duas vezes na mesma turma — e duas vagas ocupadas, dois
+        // boletins e duas cobrancas para a mesma crianca.
+        if (matriculaRepository.existsByTenantIdAndAlunoIdAndTurmaIdAndDeletedFalseAndIdNot(
+                tenantId, request.alunoId(), request.turmaId(), id)) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT, "Aluno já matriculado nesta turma");
+        }
+        if (!request.turmaId().equals(matricula.getTurmaId())) {
+            exigirVagaNaTurma(tenantId, request.turmaId(), id);
+        }
         matricula.setAlunoId(request.alunoId());
         matricula.setTurmaId(request.turmaId());
         matricula.setUnitId(request.unitId());
@@ -157,11 +183,72 @@ public class MatriculaService {
         };
     }
 
+    private void validarReferencias(UUID tenantId, MatriculaRequest request) {
+        referencias.exigirAluno(tenantId, request.alunoId());
+        referencias.exigirTurma(tenantId, request.turmaId());
+        referencias.exigirUnidade(tenantId, request.unitId());
+    }
+
+    /**
+     * A turma tem capacidade maxima desde o inicio, aparece no cadastro e no
+     * relatorio — mas nada a conferia: dava para matricular 40 alunos numa
+     * turma de 20. A sala fisica nao cresce; quem descobria era a coordenacao,
+     * no primeiro dia de aula.
+     *
+     * {@code ignorarId} serve ao update: a propria matricula que esta sendo
+     * movida nao deve contar como ocupante da turma de destino.
+     */
+    private void exigirVagaNaTurma(UUID tenantId, UUID turmaId, UUID ignorarId) {
+        Turma turma = turmaRepository.findById(turmaId)
+                .filter(t -> tenantId.equals(t.getTenantId()) && !Boolean.TRUE.equals(t.getDeleted()))
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.UNPROCESSABLE_ENTITY,
+                        "A turma informada não existe nesta escola."));
+        Integer capacidade = turma.getCapacidadeMaxima();
+        if (capacidade == null || capacidade <= 0) {
+            return;
+        }
+        long ocupadas = matriculaRepository
+                .countByTenantIdAndTurmaIdAndStatusAndDeletedFalse(tenantId, turmaId, STATUS_ATIVA);
+        if (ignorarId != null) {
+            ocupadas = Math.max(0, ocupadas - 1);
+        }
+        if (ocupadas >= capacidade) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT,
+                    "A turma " + turma.getNome() + " já está lotada: "
+                            + capacidade + (capacidade == 1 ? " vaga ocupada" : " vagas ocupadas")
+                            + ". Aumente a capacidade da turma ou escolha outra.");
+        }
+    }
+
+    /**
+     * Numero de matricula sequencial por escola e por ano.
+     *
+     * Antes era {@code count() + 1} sobre a tabela inteira: a primeira
+     * matricula de uma escola nova nascia com o numero da enesima matricula do
+     * sistema, e duas matriculas simultaneas calculavam o mesmo numero e
+     * batiam na chave unica {@code uk_matriculas_numero}.
+     *
+     * Ler o maior numero e gravar continua nao sendo atomico, entao duas
+     * matriculas no mesmo instante ainda podem colidir — e quem barra e' a
+     * chave unica {@code uk_matriculas_numero}, que responde 409. Isso e'
+     * aceitavel: a janela e' de milissegundos e a secretaria repete a acao.
+     * Resolver de vez pede uma tabela de sequencia por (tenant, ano).
+     */
     private String generateNumero(UUID tenantId) {
-        int ano = Year.now().getValue();
-        String prefix = tenantId.toString().replace("-", "").substring(0, 4).toUpperCase();
-        long count = matriculaRepository.count() + 1;
-        return String.format("%d%s%05d", ano, prefix, count);
+        String prefixo = String.format("%d%s", Year.now().getValue(),
+                tenantId.toString().replace("-", "").substring(0, 4).toUpperCase());
+        String maior = matriculaRepository.maiorNumeroComPrefixo(tenantId, prefixo);
+        long proximo = 1;
+        if (maior != null && maior.length() > prefixo.length()) {
+            try {
+                proximo = Long.parseLong(maior.substring(prefixo.length())) + 1;
+            } catch (NumberFormatException e) {
+                // Numero fora do formato (base importada, por exemplo): recomeca
+                // do fim da sequencia em vez de abortar a matricula.
+                proximo = matriculaRepository.countByTenantIdAndStatusAndDeletedFalse(tenantId, STATUS_ATIVA) + 1;
+            }
+        }
+        return String.format("%s%05d", prefixo, proximo);
     }
 
     private UUID requiredTenant() {

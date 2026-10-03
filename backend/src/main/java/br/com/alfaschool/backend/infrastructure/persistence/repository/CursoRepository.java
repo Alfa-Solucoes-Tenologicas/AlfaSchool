@@ -14,4 +14,8 @@ public interface CursoRepository extends JpaRepository<Curso, UUID> {
     long countByTenantIdAndDeletedFalse(UUID tenantId);
     boolean existsByTenantIdAndNomeIgnoreCaseAndDeletedFalse(UUID tenantId, String nome);
     boolean existsByTenantIdAndNomeIgnoreCaseAndDeletedFalseAndIdNot(UUID tenantId, String nome, UUID id);
+
+    /** Confere se a referencia existe E pertence ao tenant. Sem isso, um id
+     *  de outra escola passa pela FK e grava vinculo entre tenants. */
+    boolean existsByIdAndTenantIdAndDeletedFalse(UUID id, UUID tenantId);
 }

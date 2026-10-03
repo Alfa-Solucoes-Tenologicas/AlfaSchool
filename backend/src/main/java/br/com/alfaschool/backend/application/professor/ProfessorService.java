@@ -1,5 +1,7 @@
 package br.com.alfaschool.backend.application.professor;
 
+import br.com.alfaschool.backend.shared.validacao.CpfUtils;
+import br.com.alfaschool.backend.application.shared.ReferenciasDoTenant;
 import br.com.alfaschool.backend.application.professor.dto.ProfessorRequest;
 import br.com.alfaschool.backend.application.professor.dto.ProfessorResponse;
 import br.com.alfaschool.backend.domain.professor.Professor;
@@ -18,9 +20,12 @@ import java.util.UUID;
 public class ProfessorService {
 
     private final ProfessorRepository professorRepository;
+    private final ReferenciasDoTenant referencias;
 
-    public ProfessorService(ProfessorRepository professorRepository) {
+    public ProfessorService(ProfessorRepository professorRepository,
+                            ReferenciasDoTenant referencias) {
         this.professorRepository = professorRepository;
+        this.referencias = referencias;
     }
 
     public Page<ProfessorResponse> list(String q, Pageable pageable) {
@@ -42,14 +47,17 @@ public class ProfessorService {
     @Transactional
     public ProfessorResponse create(ProfessorRequest request) {
         UUID tenantId = requiredTenant();
-        if (request.cpf() != null && !request.cpf().isBlank()) {
-            professorRepository.findByTenantIdAndCpfAndDeletedFalse(tenantId, request.cpf()).ifPresent(p -> {
-                throw new ResponseStatusException(HttpStatus.CONFLICT, "CPF já cadastrado para este professor");
+        String cpf = cpfNormalizado(request);
+        if (cpf != null) {
+            professorRepository.findByTenantIdAndCpfAndDeletedFalse(tenantId, cpf).ifPresent(p -> {
+                throw new ResponseStatusException(HttpStatus.CONFLICT,
+                        "Já existe um professor cadastrado com este CPF: " + p.getNome() + ".");
             });
         }
+        referencias.exigirUnidade(tenantId, request.unitId());
         Professor professor = new Professor();
         professor.setTenantId(tenantId);
-        applyRequest(professor, request);
+        applyRequest(professor, request, cpf);
         return ProfessorResponse.from(professorRepository.save(professor));
     }
 
@@ -59,12 +67,15 @@ public class ProfessorService {
         Professor professor = professorRepository.findById(id)
                 .filter(p -> tenantId.equals(p.getTenantId()) && !Boolean.TRUE.equals(p.getDeleted()))
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Professor não encontrado"));
-        if (request.cpf() != null && !request.cpf().isBlank() && !request.cpf().equals(professor.getCpf())) {
-            professorRepository.findByTenantIdAndCpfAndDeletedFalse(tenantId, request.cpf()).ifPresent(p -> {
-                throw new ResponseStatusException(HttpStatus.CONFLICT, "CPF já cadastrado para este professor");
+        String cpf = cpfNormalizado(request);
+        if (cpf != null && !cpf.equals(professor.getCpf())) {
+            professorRepository.findByTenantIdAndCpfAndDeletedFalse(tenantId, cpf).ifPresent(p -> {
+                throw new ResponseStatusException(HttpStatus.CONFLICT,
+                        "Já existe um professor cadastrado com este CPF: " + p.getNome() + ".");
             });
         }
-        applyRequest(professor, request);
+        referencias.exigirUnidade(tenantId, request.unitId());
+        applyRequest(professor, request, cpf);
         return ProfessorResponse.from(professorRepository.save(professor));
     }
 
@@ -78,9 +89,22 @@ public class ProfessorService {
         professorRepository.save(professor);
     }
 
-    private void applyRequest(Professor p, ProfessorRequest req) {
-        p.setNome(req.nome());
-        p.setCpf(req.cpf());
+    /** Ver {@code AlunoService#cpfNormalizado}: mesma regra, mesmo motivo. */
+    private String cpfNormalizado(ProfessorRequest request) {
+        String cpf = CpfUtils.normalizar(request.cpf());
+        if (cpf == null) {
+            return null;
+        }
+        if (!CpfUtils.valido(cpf)) {
+            throw new ResponseStatusException(HttpStatus.UNPROCESSABLE_ENTITY,
+                    "CPF inválido. Confira os números digitados.");
+        }
+        return cpf;
+    }
+
+    private void applyRequest(Professor p, ProfessorRequest req, String cpfNormalizado) {
+        p.setNome(req.nome().trim());
+        p.setCpf(cpfNormalizado);
         p.setEmail(req.email());
         p.setTelefone(req.telefone());
         p.setEspecialidade(req.especialidade());

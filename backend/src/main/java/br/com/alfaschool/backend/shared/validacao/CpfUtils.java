@@ -1,4 +1,4 @@
-package br.com.alfaschool.backend.application.access.autorizacao;
+package br.com.alfaschool.backend.shared.validacao;
 
 /**
  * Normalizacao e validacao de CPF.
@@ -8,7 +8,9 @@ package br.com.alfaschool.backend.application.access.autorizacao;
  * forem comparados so por digitos, a restricao simplesmente nao casa e a
  * pessoa impedida passa. Por isso tudo e' persistido normalizado.
  *
- * Nao existe util de CPF no projeto; fica no pacote que precisa dela.
+ * Vive em shared porque tres areas precisam da mesma normalizacao: o
+ * cadastro (aluno, responsavel, professor), a autorizacao de retirada e a
+ * restricao judicial. Duas copias divergentes seriam duas regras de CPF.
  */
 public final class CpfUtils {
 

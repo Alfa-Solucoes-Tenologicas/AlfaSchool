@@ -21,4 +21,22 @@ public interface MatriculaRepository extends JpaRepository<Matricula, UUID> {
     // Novos métodos para o diário de classe
     List<Matricula> findByTenantIdAndTurmaIdAndStatusAndDeletedFalse(UUID tenantId, UUID turmaId, String status);
     Optional<Matricula> findByTenantIdAndIdAndDeletedFalse(UUID tenantId, UUID id);
+
+    boolean existsByTenantIdAndAlunoIdAndTurmaIdAndDeletedFalseAndIdNot(
+            UUID tenantId, UUID alunoId, UUID turmaId, UUID id);
+
+    /** Ocupacao da turma. Matricula cancelada nao ocupa vaga. */
+    long countByTenantIdAndTurmaIdAndStatusAndDeletedFalse(UUID tenantId, UUID turmaId, String status);
+
+    /**
+     * Maior sequencial ja emitido para o prefixo de numero de matricula do ano
+     * corrente. Substitui {@code count()}, que contava a tabela inteira —
+     * numeracao global, e nao sequencial por escola.
+     */
+    @org.springframework.data.jpa.repository.Query(
+            "select max(m.numeroMatricula) from Matricula m "
+          + "where m.tenantId = :tenantId and m.numeroMatricula like concat(:prefixo, '%')")
+    String maiorNumeroComPrefixo(
+            @org.springframework.data.repository.query.Param("tenantId") UUID tenantId,
+            @org.springframework.data.repository.query.Param("prefixo") String prefixo);
 }

@@ -1,5 +1,6 @@
 package br.com.alfaschool.backend.application.access.estrutura;
 
+import br.com.alfaschool.backend.application.shared.ReferenciasDoTenant;
 import br.com.alfaschool.backend.application.access.estrutura.dto.ZonaRequest;
 import br.com.alfaschool.backend.application.access.estrutura.dto.ZonaResponse;
 import br.com.alfaschool.backend.domain.access.estrutura.AccZona;
@@ -20,10 +21,13 @@ public class ZonaService {
 
     private final AccZonaRepository zonaRepository;
     private final AccSalaRepository salaRepository;
+    private final ReferenciasDoTenant referencias;
 
-    public ZonaService(AccZonaRepository zonaRepository, AccSalaRepository salaRepository) {
+    public ZonaService(AccZonaRepository zonaRepository, AccSalaRepository salaRepository,
+                       ReferenciasDoTenant referencias) {
         this.zonaRepository = zonaRepository;
         this.salaRepository = salaRepository;
+        this.referencias = referencias;
     }
 
     public Page<ZonaResponse> list(UUID unitId, Pageable pageable) {
@@ -41,6 +45,7 @@ public class ZonaService {
     @Transactional
     public ZonaResponse create(ZonaRequest request) {
         UUID tenantId = tenantObrigatorio();
+        referencias.exigirUnidade(tenantId, request.unitId());
         if (zonaRepository.existsByTenantIdAndUnitIdAndNomeIgnoreCaseAndDeletedFalse(
                 tenantId, request.unitId(), request.nome().trim())) {
             throw new ResponseStatusException(HttpStatus.CONFLICT,

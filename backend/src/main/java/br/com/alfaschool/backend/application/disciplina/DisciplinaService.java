@@ -49,7 +49,7 @@ public class DisciplinaService {
     @Transactional
     public DisciplinaResponse create(DisciplinaRequest request) {
         UUID tenantId = requiredTenant();
-        if (disciplinaRepository.existsByTenantIdAndNomeIgnoreCaseAndDeletedFalse(tenantId, request.nome())) {
+        if (disciplinaRepository.existsByTenantIdAndNomeIgnoreCaseAndDeletedFalse(tenantId, request.nome().trim())) {
             throw new ResponseStatusException(HttpStatus.CONFLICT, "Já existe uma disciplina com este nome");
         }
         Disciplina d = new Disciplina();
@@ -64,7 +64,7 @@ public class DisciplinaService {
         Disciplina d = disciplinaRepository.findById(id)
                 .filter(x -> tenantId.equals(x.getTenantId()) && !Boolean.TRUE.equals(x.getDeleted()))
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Disciplina não encontrada"));
-        if (disciplinaRepository.existsByTenantIdAndNomeIgnoreCaseAndDeletedFalseAndIdNot(tenantId, request.nome(), id)) {
+        if (disciplinaRepository.existsByTenantIdAndNomeIgnoreCaseAndDeletedFalseAndIdNot(tenantId, request.nome().trim(), id)) {
             throw new ResponseStatusException(HttpStatus.CONFLICT, "Já existe uma disciplina com este nome");
         }
         applyRequest(d, request);
@@ -82,7 +82,7 @@ public class DisciplinaService {
     }
 
     private void applyRequest(Disciplina d, DisciplinaRequest req) {
-        d.setNome(req.nome());
+        d.setNome(req.nome().trim());
         d.setCodigo(req.codigo());
         d.setCargaHoraria(req.cargaHoraria());
         d.setDescricao(req.descricao());

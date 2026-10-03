@@ -1,5 +1,6 @@
 package br.com.alfaschool.backend.application.curso;
 
+import br.com.alfaschool.backend.application.shared.ReferenciasDoTenant;
 import br.com.alfaschool.backend.application.curso.dto.CursoRequest;
 import br.com.alfaschool.backend.application.curso.dto.CursoResponse;
 import br.com.alfaschool.backend.domain.curso.Curso;
@@ -18,9 +19,12 @@ import java.util.UUID;
 public class CursoService {
 
     private final CursoRepository cursoRepository;
+    private final ReferenciasDoTenant referencias;
 
-    public CursoService(CursoRepository cursoRepository) {
+    public CursoService(CursoRepository cursoRepository,
+                        ReferenciasDoTenant referencias) {
         this.cursoRepository = cursoRepository;
+        this.referencias = referencias;
     }
 
     public Page<CursoResponse> list(String q, Pageable pageable) {
@@ -43,9 +47,11 @@ public class CursoService {
     @Transactional
     public CursoResponse create(CursoRequest request) {
         UUID tenantId = requiredTenant();
-        if (cursoRepository.existsByTenantIdAndNomeIgnoreCaseAndDeletedFalse(tenantId, request.nome())) {
-            throw new ResponseStatusException(HttpStatus.CONFLICT, "Já existe um curso com este nome");
+        String nome = request.nome().trim();
+        if (cursoRepository.existsByTenantIdAndNomeIgnoreCaseAndDeletedFalse(tenantId, nome)) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT, "Já existe um curso com este nome.");
         }
+        referencias.exigirUnidade(tenantId, request.unitId());
         Curso curso = new Curso();
         curso.setTenantId(tenantId);
         applyRequest(curso, request);
@@ -58,9 +64,11 @@ public class CursoService {
         Curso curso = cursoRepository.findById(id)
                 .filter(c -> tenantId.equals(c.getTenantId()) && !Boolean.TRUE.equals(c.getDeleted()))
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Curso não encontrado"));
-        if (cursoRepository.existsByTenantIdAndNomeIgnoreCaseAndDeletedFalseAndIdNot(tenantId, request.nome(), id)) {
-            throw new ResponseStatusException(HttpStatus.CONFLICT, "Já existe um curso com este nome");
+        if (cursoRepository.existsByTenantIdAndNomeIgnoreCaseAndDeletedFalseAndIdNot(
+                tenantId, request.nome().trim(), id)) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT, "Já existe um curso com este nome.");
         }
+        referencias.exigirUnidade(tenantId, request.unitId());
         applyRequest(curso, request);
         return CursoResponse.from(cursoRepository.save(curso));
     }
@@ -81,7 +89,7 @@ public class CursoService {
             throw new ResponseStatusException(HttpStatus.UNPROCESSABLE_ENTITY,
                     "Idade mínima deve ser menor que a idade máxima");
         }
-        curso.setNome(request.nome());
+        curso.setNome(request.nome().trim());
         curso.setCodigo(request.codigo());
         curso.setDescricao(request.descricao());
         curso.setCargaHoraria(request.cargaHoraria());

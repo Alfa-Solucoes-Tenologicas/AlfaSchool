@@ -14,4 +14,8 @@ public interface TurmaRepository extends JpaRepository<Turma, UUID> {
     List<Turma> findByTenantIdAndCursoIdAndDeletedFalse(UUID tenantId, UUID cursoId);
     Page<Turma> findByTenantIdAndNomeContainingIgnoreCaseAndDeletedFalse(UUID tenantId, String nome, Pageable pageable);
     long countByTenantIdAndDeletedFalse(UUID tenantId);
+
+    /** Confere se a referencia existe E pertence ao tenant. Sem isso, um id
+     *  de outra escola passa pela FK e grava vinculo entre tenants. */
+    boolean existsByIdAndTenantIdAndDeletedFalse(UUID id, UUID tenantId);
 }

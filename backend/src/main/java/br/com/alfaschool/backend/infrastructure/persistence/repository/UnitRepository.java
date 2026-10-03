@@ -21,4 +21,8 @@ public interface UnitRepository extends JpaRepository<Unit, UUID> {
             org.springframework.data.domain.Pageable pageable);
     Page<Unit> findByTenantIdAndDeletedFalse(UUID tenantId, Pageable pageable);
     long countByTenantIdAndDeletedFalse(UUID tenantId);
+
+    /** Confere se a referencia existe E pertence ao tenant. Sem isso, um id
+     *  de outra escola passa pela FK e grava vinculo entre tenants. */
+    boolean existsByIdAndTenantIdAndDeletedFalse(UUID id, UUID tenantId);
 }

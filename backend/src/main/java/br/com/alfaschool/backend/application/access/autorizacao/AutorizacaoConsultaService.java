@@ -1,5 +1,6 @@
 package br.com.alfaschool.backend.application.access.autorizacao;
 
+import br.com.alfaschool.backend.shared.validacao.CpfUtils;
 import br.com.alfaschool.backend.application.access.autorizacao.dto.AlunoAutorizadoResponse;
 import br.com.alfaschool.backend.application.access.autorizacao.dto.PessoaAutorizadaResponse;
 import br.com.alfaschool.backend.application.access.shared.AutorizacaoPort;

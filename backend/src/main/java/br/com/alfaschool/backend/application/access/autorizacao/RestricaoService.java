@@ -1,5 +1,6 @@
 package br.com.alfaschool.backend.application.access.autorizacao;
 
+import br.com.alfaschool.backend.shared.validacao.CpfUtils;
 import br.com.alfaschool.backend.application.access.autorizacao.dto.RestricaoDocumentoResponse;
 import br.com.alfaschool.backend.application.access.autorizacao.dto.RestricaoRequest;
 import br.com.alfaschool.backend.application.access.autorizacao.dto.RestricaoResponse;

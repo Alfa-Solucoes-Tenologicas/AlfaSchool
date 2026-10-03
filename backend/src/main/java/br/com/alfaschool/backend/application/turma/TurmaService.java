@@ -1,5 +1,6 @@
 package br.com.alfaschool.backend.application.turma;
 
+import br.com.alfaschool.backend.application.shared.ReferenciasDoTenant;
 import br.com.alfaschool.backend.application.turma.dto.TurmaRequest;
 import br.com.alfaschool.backend.application.turma.dto.TurmaResponse;
 import br.com.alfaschool.backend.domain.turma.Turma;
@@ -19,9 +20,12 @@ import java.util.UUID;
 public class TurmaService {
 
     private final TurmaRepository turmaRepository;
+    private final ReferenciasDoTenant referencias;
 
-    public TurmaService(TurmaRepository turmaRepository) {
+    public TurmaService(TurmaRepository turmaRepository,
+                        ReferenciasDoTenant referencias) {
         this.turmaRepository = turmaRepository;
+        this.referencias = referencias;
     }
 
     public Page<TurmaResponse> list(String q, Pageable pageable) {
@@ -50,6 +54,8 @@ public class TurmaService {
     @Transactional
     public TurmaResponse create(TurmaRequest request) {
         UUID tenantId = requiredTenant();
+        referencias.exigirCurso(tenantId, request.cursoId());
+        referencias.exigirUnidade(tenantId, request.unitId());
         Turma turma = new Turma();
         turma.setTenantId(tenantId);
         applyRequest(turma, request);
@@ -62,6 +68,8 @@ public class TurmaService {
         Turma turma = turmaRepository.findById(id)
                 .filter(t -> tenantId.equals(t.getTenantId()) && !Boolean.TRUE.equals(t.getDeleted()))
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Turma não encontrada"));
+        referencias.exigirCurso(tenantId, request.cursoId());
+        referencias.exigirUnidade(tenantId, request.unitId());
         applyRequest(turma, request);
         return TurmaResponse.from(turmaRepository.save(turma));
     }
@@ -77,14 +85,16 @@ public class TurmaService {
     }
 
     private void applyRequest(Turma turma, TurmaRequest request) {
+        // Igual e' valido: existe turma de um dia so' (oficina, intensivo). O
+        // que nao pode e' terminar antes de comecar.
         if (request.dataInicio() != null && request.dataFim() != null
-                && !request.dataInicio().isBefore(request.dataFim())) {
+                && request.dataFim().isBefore(request.dataInicio())) {
             throw new ResponseStatusException(HttpStatus.UNPROCESSABLE_ENTITY,
-                    "Data de início deve ser anterior à data de fim");
+                    "A data de fim não pode ser anterior à data de início.");
         }
         turma.setCursoId(request.cursoId());
-        turma.setNome(request.nome());
-        turma.setCodigo(request.codigo());
+        turma.setNome(request.nome().trim());
+        turma.setCodigo(request.codigo() == null || request.codigo().isBlank() ? null : request.codigo().trim());
         turma.setAnoLetivo(request.anoLetivo());
         turma.setTurno(request.turno() != null ? request.turno() : "manha");
         turma.setProfessorResponsavel(request.professorResponsavel());

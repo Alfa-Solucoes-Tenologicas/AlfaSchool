@@ -18,4 +18,8 @@ public interface AlunoRepository extends JpaRepository<Aluno, UUID> {
 
     Optional<Aluno> findByTenantIdAndCpfAndDeletedFalse(UUID tenantId, String cpf);
     long countByTenantIdAndDeletedFalse(UUID tenantId);
+
+    /** Confere se a referencia existe E pertence ao tenant. Sem isso, um id
+     *  de outra escola passa pela FK e grava vinculo entre tenants. */
+    boolean existsByIdAndTenantIdAndDeletedFalse(UUID id, UUID tenantId);
 }

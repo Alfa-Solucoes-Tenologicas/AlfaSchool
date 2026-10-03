@@ -26,4 +26,8 @@ public interface DisciplinaRepository extends JpaRepository<Disciplina, UUID> {
     // Novo: buscar disciplinas por cursoId
     List<Disciplina> findByTenantIdAndCursoIdAndAtivaAndDeletedFalse(UUID tenantId, UUID cursoId, boolean ativa);
     List<Disciplina> findByTenantIdAndCursoIdAndDeletedFalse(UUID tenantId, UUID cursoId);
+
+    /** Confere se a referencia existe E pertence ao tenant. Sem isso, um id
+     *  de outra escola passa pela FK e grava vinculo entre tenants. */
+    boolean existsByIdAndTenantIdAndDeletedFalse(UUID id, UUID tenantId);
 }

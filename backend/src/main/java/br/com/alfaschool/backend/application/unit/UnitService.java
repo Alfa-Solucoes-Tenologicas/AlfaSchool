@@ -69,10 +69,10 @@ public class UnitService {
     }
 
     private void applyRequest(Unit unit, UnitRequest request) {
-        unit.setName(request.name());
+        unit.setName(request.name().trim());
         unit.setAddress(request.address());
         unit.setCity(request.city());
-        unit.setState(request.state());
+        unit.setState(request.state() == null ? null : request.state().toUpperCase());
         unit.setCep(request.cep());
         unit.setEmail(request.email());
         unit.setTelefone(request.telefone());

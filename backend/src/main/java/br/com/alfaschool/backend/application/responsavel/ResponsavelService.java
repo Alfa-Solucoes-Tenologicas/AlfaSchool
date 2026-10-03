@@ -1,5 +1,7 @@
 package br.com.alfaschool.backend.application.responsavel;
 
+import br.com.alfaschool.backend.shared.validacao.CpfUtils;
+import br.com.alfaschool.backend.application.shared.ReferenciasDoTenant;
 import br.com.alfaschool.backend.application.responsavel.dto.ResponsavelRequest;
 import br.com.alfaschool.backend.application.responsavel.dto.ResponsavelResponse;
 import br.com.alfaschool.backend.domain.responsavel.Responsavel;
@@ -22,9 +24,12 @@ import java.util.UUID;
 public class ResponsavelService {
 
     private final ResponsavelRepository responsavelRepository;
+    private final ReferenciasDoTenant referencias;
 
-    public ResponsavelService(ResponsavelRepository responsavelRepository) {
+    public ResponsavelService(ResponsavelRepository responsavelRepository,
+                              ReferenciasDoTenant referencias) {
         this.responsavelRepository = responsavelRepository;
+        this.referencias = referencias;
     }
 
     public List<ResponsavelResponse> listByAluno(UUID alunoId) {
@@ -55,13 +60,16 @@ public class ResponsavelService {
     @Transactional
     public ResponsavelResponse create(ResponsavelRequest request) {
         UUID tenantId = requiredTenant();
-        if (request.cpf() != null && !request.cpf().isBlank()
-                && responsavelRepository.existsByTenantIdAndCpfAndDeletedFalse(tenantId, request.cpf())) {
-            throw new ResponseStatusException(HttpStatus.CONFLICT, "Já existe um responsável com este CPF");
+        String cpf = cpfNormalizado(request);
+        if (cpf != null && responsavelRepository.existsByTenantIdAndCpfAndDeletedFalse(tenantId, cpf)) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT, "Já existe um responsável com este CPF.");
+        }
+        if (request.alunoId() != null) {
+            referencias.exigirAluno(tenantId, request.alunoId());
         }
         Responsavel r = new Responsavel();
         r.setTenantId(tenantId);
-        applyRequest(r, request);
+        applyRequest(r, request, cpf);
         return ResponsavelResponse.from(responsavelRepository.save(r));
     }
 
@@ -71,11 +79,15 @@ public class ResponsavelService {
         Responsavel r = responsavelRepository.findById(id)
                 .filter(x -> tenantId.equals(x.getTenantId()) && !Boolean.TRUE.equals(x.getDeleted()))
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Responsável não encontrado"));
-        if (request.cpf() != null && !request.cpf().isBlank()
-                && responsavelRepository.existsByTenantIdAndCpfAndDeletedFalseAndIdNot(tenantId, request.cpf(), id)) {
-            throw new ResponseStatusException(HttpStatus.CONFLICT, "Já existe um responsável com este CPF");
+        String cpf = cpfNormalizado(request);
+        if (cpf != null
+                && responsavelRepository.existsByTenantIdAndCpfAndDeletedFalseAndIdNot(tenantId, cpf, id)) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT, "Já existe um responsável com este CPF.");
         }
-        applyRequest(r, request);
+        if (request.alunoId() != null) {
+            referencias.exigirAluno(tenantId, request.alunoId());
+        }
+        applyRequest(r, request, cpf);
         return ResponsavelResponse.from(responsavelRepository.save(r));
     }
 
@@ -89,10 +101,27 @@ public class ResponsavelService {
         responsavelRepository.save(r);
     }
 
-    private void applyRequest(Responsavel r, ResponsavelRequest req) {
+    /**
+     * Ver {@code AlunoService#cpfNormalizado}. Aqui a consequencia e' mais
+     * direta: a restricao judicial casa por CPF so' em digitos, entao um
+     * responsavel gravado com mascara nao casava com a restricao dele.
+     */
+    private String cpfNormalizado(ResponsavelRequest request) {
+        String cpf = CpfUtils.normalizar(request.cpf());
+        if (cpf == null) {
+            return null;
+        }
+        if (!CpfUtils.valido(cpf)) {
+            throw new ResponseStatusException(HttpStatus.UNPROCESSABLE_ENTITY,
+                    "CPF inválido. Confira os números digitados.");
+        }
+        return cpf;
+    }
+
+    private void applyRequest(Responsavel r, ResponsavelRequest req, String cpfNormalizado) {
         r.setAlunoId(req.alunoId());
-        r.setNome(req.nome());
-        r.setCpf(req.cpf());
+        r.setNome(req.nome().trim());
+        r.setCpf(cpfNormalizado);
         r.setRg(req.rg());
         r.setDataNascimento(req.dataNascimento());
         r.setSexo(req.sexo());
@@ -109,7 +138,7 @@ public class ResponsavelService {
         r.setComplemento(req.complemento());
         r.setBairro(req.bairro());
         r.setCidade(req.cidade());
-        r.setEstado(req.estado());
+        r.setEstado(req.estado() == null ? null : req.estado().toUpperCase());
         r.setCep(req.cep());
         r.setFoto(req.foto());
         r.setObservacoes(req.observacoes());
