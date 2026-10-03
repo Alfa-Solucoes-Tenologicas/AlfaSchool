@@ -3,6 +3,7 @@ package br.com.alfaschool.backend.application.access.biometria;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Value;
+import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.stereotype.Component;
 
 import java.io.IOException;
@@ -24,6 +25,7 @@ import java.util.UUID;
  * viraria leitura arbitraria de arquivo do servidor.
  */
 @Component
+@ConditionalOnProperty(name = "app.access.storage", havingValue = "local", matchIfMissing = true)
 public class FotoStorageLocal implements FotoStorage {
 
     private static final Logger log = LoggerFactory.getLogger(FotoStorageLocal.class);
@@ -41,7 +43,10 @@ public class FotoStorageLocal implements FotoStorage {
     public String salvar(UUID tenantId, byte[] conteudo) {
         ImagemValidador.Formato formato = ImagemValidador.validar(conteudo, tamanhoMaximo);
         String extensao = formato == ImagemValidador.Formato.PNG ? "png" : "jpg";
-        String chave = tenantId + "/" + UUID.randomUUID() + "." + extensao;
+        // Chave PLANA (sem "/"): URLEncoder transformaria a barra em %2F e o
+        // StrictHttpFirewall/Tomcat rejeitam a URL da foto com 400. O tenant
+        // vai no nome do arquivo, nao num subdiretorio.
+        String chave = tenantId + "_" + UUID.randomUUID() + "." + extensao;
         Path destino = resolver(chave);
         try {
             Files.createDirectories(destino.getParent());

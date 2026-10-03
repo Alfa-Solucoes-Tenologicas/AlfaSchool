@@ -1,7 +1,8 @@
 package br.com.alfaschool.backend.application.responsavel;
 
+import br.com.alfaschool.backend.shared.TenantReferencia;
+import br.com.alfaschool.backend.infrastructure.persistence.repository.AlunoRepository;
 import br.com.alfaschool.backend.shared.validacao.CpfUtils;
-import br.com.alfaschool.backend.application.shared.ReferenciasDoTenant;
 import br.com.alfaschool.backend.application.responsavel.dto.ResponsavelRequest;
 import br.com.alfaschool.backend.application.responsavel.dto.ResponsavelResponse;
 import br.com.alfaschool.backend.domain.responsavel.Responsavel;
@@ -24,12 +25,12 @@ import java.util.UUID;
 public class ResponsavelService {
 
     private final ResponsavelRepository responsavelRepository;
-    private final ReferenciasDoTenant referencias;
+    private final AlunoRepository alunoRepository;
 
     public ResponsavelService(ResponsavelRepository responsavelRepository,
-                              ReferenciasDoTenant referencias) {
+                              AlunoRepository alunoRepository) {
         this.responsavelRepository = responsavelRepository;
-        this.referencias = referencias;
+        this.alunoRepository = alunoRepository;
     }
 
     public List<ResponsavelResponse> listByAluno(UUID alunoId) {
@@ -65,7 +66,7 @@ public class ResponsavelService {
             throw new ResponseStatusException(HttpStatus.CONFLICT, "Já existe um responsável com este CPF.");
         }
         if (request.alunoId() != null) {
-            referencias.exigirAluno(tenantId, request.alunoId());
+            TenantReferencia.exigir(alunoRepository, request.alunoId(), "Aluno não encontrado nesta escola.");
         }
         Responsavel r = new Responsavel();
         r.setTenantId(tenantId);
@@ -85,7 +86,7 @@ public class ResponsavelService {
             throw new ResponseStatusException(HttpStatus.CONFLICT, "Já existe um responsável com este CPF.");
         }
         if (request.alunoId() != null) {
-            referencias.exigirAluno(tenantId, request.alunoId());
+            TenantReferencia.exigir(alunoRepository, request.alunoId(), "Aluno não encontrado nesta escola.");
         }
         applyRequest(r, request, cpf);
         return ResponsavelResponse.from(responsavelRepository.save(r));

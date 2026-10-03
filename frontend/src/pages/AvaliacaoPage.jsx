@@ -102,7 +102,7 @@ function KpiCard({ icon, label, value, color, subtitle }) {
     <div className="card" style={{ flex: 1, minWidth: 0 }}>
       <div className="card-body" style={{ display: "flex", alignItems: "center", gap: "1rem" }}>
         <div style={{
-          width: 44, height: 44, borderRadius: "0.75rem",
+          width: 44, height: 44, borderRadius: "var(--radius-md)",
           background: `${color}18`, display: "flex", alignItems: "center",
           justifyContent: "center", flexShrink: 0, color
         }}>
@@ -269,7 +269,7 @@ function LancarNotasModal({ avaliacao, turmaLabel, disciplinaLabel, onClose, onS
       {!loading && alunos.length > 0 && (
         <div style={{
           display: "flex", gap: "1rem", padding: "0.75rem 1rem",
-          background: "var(--color-bg-secondary)", borderRadius: "0.5rem",
+          background: "var(--color-bg-secondary)", borderRadius: "var(--radius-md)",
           marginBottom: "1rem", flexWrap: "wrap"
         }}>
           {[
@@ -594,7 +594,7 @@ function AvaliacaoFormModal({ avaliacao, turmas, disciplinas, onClose, onSaved }
           )}
           <div style={{
             padding: "0.75rem 1rem", background: "var(--color-bg-secondary)",
-            borderRadius: "0.5rem", fontSize: "0.8rem", color: "var(--color-text-muted)"
+            borderRadius: "var(--radius-md)", fontSize: "0.8rem", color: "var(--color-text-muted)"
           }}>
             <Icon name="Info" size={13} style={{ marginRight: 4 }} />
             A nota mínima define o limiar de aprovação exibido na situação do aluno e nas estatísticas.
@@ -628,7 +628,7 @@ function AvaliacaoFormModal({ avaliacao, turmas, disciplinas, onClose, onSaved }
           </div>
           <div style={{
             padding: "0.75rem 1rem", background: "var(--color-bg-secondary)",
-            borderRadius: "0.5rem", fontSize: "0.8rem", color: "var(--color-text-muted)",
+            borderRadius: "var(--radius-md)", fontSize: "0.8rem", color: "var(--color-text-muted)",
             marginTop: "0.5rem"
           }}>
             <Icon name="Info" size={13} style={{ marginRight: 4 }} />
@@ -646,17 +646,15 @@ function AvaliacaoFormModal({ avaliacao, turmas, disciplinas, onClose, onSaved }
 function DeleteModal({ avaliacao, onClose, onDeleted }) {
   const [deleting, setDeleting] = useState(false);
   // O catch chamava setFeedback, que nao existe neste componente: a exclusao
-  // que falhava lancava ReferenceError e o usuario nao via erro nenhum — a
-  // avaliacao continuava na lista sem explicacao.
+  // que falhava lancava ReferenceError e o usuario nao via erro nenhum.
   const [erro, setErro] = useState("");
   const confirm = async () => {
-    setDeleting(true);
-    setErro("");
+    setDeleting(true); setErro("");
     try {
       await api.delete(`/avaliacoes/${avaliacao.id}`);
       onDeleted?.();
       onClose();
-    } catch (e) { setErro(e.message); }
+    } catch (e) { setErro(e.message || "Não foi possível excluir a avaliação."); }
     finally { setDeleting(false); }
   };
   return (
@@ -684,7 +682,11 @@ function DeleteModal({ avaliacao, onClose, onDeleted }) {
           Esta ação é irreversível. Todas as notas lançadas para esta avaliação
           também serão excluídas logicamente.
         </p>
-        {erro && <p className="form-error" style={{ marginTop: "0.5rem" }}>{erro}</p>}
+        {erro && (
+          <p className="login-error" style={{ marginTop: "0.75rem" }}>
+            <Icon name="AlertCircle" size={13} style={{ marginRight: 4 }} />{erro}
+          </p>
+        )}
       </div>
     </Modal>
   );
@@ -715,11 +717,11 @@ export function AvaliacaoPage() {
 
   // UI state
   const [loading,    setLoading]    = useState(false);
-  const [error,      setError]      = useState("");
-  // Esta dupla NAO existia, mas o <Feedback> no inicio do return ja a usava:
-  // referencia a identificador inexistente lanca ReferenceError durante o
-  // render, e a tela de Avaliacoes nao abria de jeito nenhum.
+  // Mensagem de resultado no topo da página (erro ao excluir etc.). Ficava
+  // declarada no modal de notas e usada aqui: a página inteira quebrava
+  // ao renderizar com "feedback is not defined".
   const [feedback,   setFeedback]   = useState(null);
+  const [error,      setError]      = useState("");
 
   // Modals
   const [modalForm,    setModalForm]    = useState(null); // avaliacao obj or {} for new
@@ -796,8 +798,7 @@ export function AvaliacaoPage() {
     // Media geral e taxa de aprovacao ficam em "—" porque esta tela carrega
     // uma pagina de avaliacoes, nao as notas: calcular sobre a pagina daria um
     // numero que muda quando o usuario vira a pagina, o que e' pior que nao
-    // mostrar nada. Fechar isso pede um endpoint de agregado no backend —
-    // esta' registrado como pendencia, nao e' para ser estimado aqui.
+    // mostrar nada. Fechar isso pede um endpoint de agregado no backend.
     const mediaGeral = "—";
     const taxaAprov  = "—";
 

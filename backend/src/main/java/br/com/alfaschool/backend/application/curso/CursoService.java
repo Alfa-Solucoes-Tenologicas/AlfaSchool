@@ -1,6 +1,7 @@
 package br.com.alfaschool.backend.application.curso;
 
-import br.com.alfaschool.backend.application.shared.ReferenciasDoTenant;
+import br.com.alfaschool.backend.shared.TenantReferencia;
+import br.com.alfaschool.backend.infrastructure.persistence.repository.UnitRepository;
 import br.com.alfaschool.backend.application.curso.dto.CursoRequest;
 import br.com.alfaschool.backend.application.curso.dto.CursoResponse;
 import br.com.alfaschool.backend.domain.curso.Curso;
@@ -19,12 +20,12 @@ import java.util.UUID;
 public class CursoService {
 
     private final CursoRepository cursoRepository;
-    private final ReferenciasDoTenant referencias;
+    private final UnitRepository unitRepository;
 
     public CursoService(CursoRepository cursoRepository,
-                        ReferenciasDoTenant referencias) {
+                        UnitRepository unitRepository) {
         this.cursoRepository = cursoRepository;
-        this.referencias = referencias;
+        this.unitRepository = unitRepository;
     }
 
     public Page<CursoResponse> list(String q, Pageable pageable) {
@@ -51,7 +52,7 @@ public class CursoService {
         if (cursoRepository.existsByTenantIdAndNomeIgnoreCaseAndDeletedFalse(tenantId, nome)) {
             throw new ResponseStatusException(HttpStatus.CONFLICT, "Já existe um curso com este nome.");
         }
-        referencias.exigirUnidade(tenantId, request.unitId());
+        TenantReferencia.exigir(unitRepository, request.unitId(), "Unidade não encontrada nesta escola.");
         Curso curso = new Curso();
         curso.setTenantId(tenantId);
         applyRequest(curso, request);
@@ -68,7 +69,7 @@ public class CursoService {
                 tenantId, request.nome().trim(), id)) {
             throw new ResponseStatusException(HttpStatus.CONFLICT, "Já existe um curso com este nome.");
         }
-        referencias.exigirUnidade(tenantId, request.unitId());
+        TenantReferencia.exigir(unitRepository, request.unitId(), "Unidade não encontrada nesta escola.");
         applyRequest(curso, request);
         return CursoResponse.from(cursoRepository.save(curso));
     }

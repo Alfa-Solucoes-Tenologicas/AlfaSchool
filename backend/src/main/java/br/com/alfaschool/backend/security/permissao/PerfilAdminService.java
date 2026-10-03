@@ -27,15 +27,18 @@ public class PerfilAdminService {
     private final PermissionRepository permissionRepository;
     private final UserRepository userRepository;
     private final UsuarioPermissaoExtraRepository extraRepository;
+    private final br.com.alfaschool.backend.application.shared.AuditService auditService;
 
     public PerfilAdminService(RoleRepository roleRepository,
                               PermissionRepository permissionRepository,
                               UserRepository userRepository,
-                              UsuarioPermissaoExtraRepository extraRepository) {
+                              UsuarioPermissaoExtraRepository extraRepository,
+                              br.com.alfaschool.backend.application.shared.AuditService auditService) {
         this.roleRepository = roleRepository;
         this.permissionRepository = permissionRepository;
         this.userRepository = userRepository;
         this.extraRepository = extraRepository;
+        this.auditService = auditService;
     }
 
     private UUID tenant() {
@@ -113,6 +116,14 @@ public class PerfilAdminService {
             }
         }
 
+        // Quem edita a matriz nao pode dar a um perfil permissao que ele
+        // proprio nao tem (senao concede a si por tabela e relogar).
+        GuardaConcessao.exigirNaoAmpliar(validas.stream().map(Enum::name).toList());
+
+        // A partir da primeira edicao pela tela, o que estiver gravado e' o
+        // que vale — inclusive lista vazia. Sem isto, esvaziar um perfil de
+        // sistema o fazia voltar ao padrao (o fallback do PermissaoService).
+        role.setPersonalizado(true);
         role.getPermissions().clear();
         for (Permissao p : validas) {
             Permission entidade = permissionRepository
@@ -122,6 +133,7 @@ public class PerfilAdminService {
             role.getPermissions().add(entidade);
         }
         roleRepository.save(role);
+        auditService.registrarAcao("PERFIL_PERMISSOES_ALTERADAS", "ROLE", role.getId());
         log.info("Perfil {} do tenant {} agora tem {} permissoes", role.getName(), tenantId, validas.size());
     }
 
@@ -170,6 +182,11 @@ public class PerfilAdminService {
         Set<String> doPerfil = (Set<String>) doUsuario(userId).get("doPerfil");
         UUID autor = br.com.alfaschool.backend.application.access.retirada.ContextoAcesso.userIdOuNulo();
 
+        // Extra e' concessao direta: mesma regra — nao se concede o que nao
+        // se tem. Fecha a via de dar PERFIS_GERIR/FINANCEIRO a si mesmo.
+        GuardaConcessao.exigirNaoAmpliar(chaves.stream()
+                .map(c -> c == null ? "" : c.toUpperCase()).toList());
+
         extraRepository.deleteByTenantIdAndUserId(tenantId, userId);
 
         for (String chave : chaves) {
@@ -191,6 +208,7 @@ public class PerfilAdminService {
             extra.setConcedidoEm(Instant.now());
             extraRepository.save(extra);
         }
+        auditService.registrarAcao("USUARIO_PERMISSOES_EXTRAS_ALTERADAS", "USER", usuario.getId());
         log.info("Permissoes extras do usuario {} atualizadas por {}", usuario.getId(), autor);
     }
 

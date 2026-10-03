@@ -147,7 +147,7 @@ public class GlobalExceptionHandler {
         // erro: 1062 e' duplicata, 1452 e' FK de filho sem pai.
         //
         // Isto e' a ultima rede: os services validam a referencia antes de
-        // gravar (ver ReferenciasDoTenant). Chegar aqui significa uma referencia
+        // gravar (ver TenantReferencia). Chegar aqui significa uma referencia
         // que escapou dessa validacao, e por isso o codigo de correlacao vai na
         // mensagem — e' o que liga o relato do usuario a linha do log.
         int codigoDoBanco = causa instanceof java.sql.SQLException sql ? sql.getErrorCode() : 0;

@@ -3,6 +3,31 @@
    Dark/Light theme via data-theme on <html>
    ========================================================= */
 
+/* ── Fonte ──
+   Inter Variable (peso 100–900), so' os subconjuntos latin e latin-ext:
+   e' tudo que o portugues usa. Os arquivos vieram do pacote
+   @fontsource-variable/inter 5.3.0 e vivem em public/fonts com nome
+   estavel, para o index.html poder pre-carregar o latin — com o nome
+   hasheado do bundle nao da' para escrever o <link rel="preload">.
+   `unicode-range` faz o latin-ext descer so' se aparecer um caractere
+   dele (a maioria das telas nao precisa). */
+@font-face {
+  font-family: 'Inter Variable';
+  font-style: normal;
+  font-display: swap;
+  font-weight: 100 900;
+  src: url(/fonts/inter-variable-latin.woff2) format('woff2-variations');
+  unicode-range: U+0000-00FF,U+0131,U+0152-0153,U+02BB-02BC,U+02C6,U+02DA,U+02DC,U+0304,U+0308,U+0329,U+2000-206F,U+20AC,U+2122,U+2191,U+2193,U+2212,U+2215,U+FEFF,U+FFFD;
+}
+@font-face {
+  font-family: 'Inter Variable';
+  font-style: normal;
+  font-display: swap;
+  font-weight: 100 900;
+  src: url(/fonts/inter-variable-latin-ext.woff2) format('woff2-variations');
+  unicode-range: U+0100-02BA,U+02BD-02C5,U+02C7-02CC,U+02CE-02D7,U+02DD-02FF,U+0304,U+0308,U+0329,U+1D00-1DBF,U+1E00-1E9F,U+1EF2-1EFF,U+2020,U+20A0-20AB,U+20AD-20C0,U+2113,U+2C60-2C7F,U+A720-A7FF;
+}
+
 /* ── Reset & Base ── */
 *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
 html { font-size: 15px; -webkit-text-size-adjust: 100%; }
@@ -15,6 +40,10 @@ ul, ol { list-style: none; }
 
 /* ── CSS Variables — Dark (default) ── */
 :root, [data-theme="dark"] {
+  /* Controles nativos (calendário do input[type=date], select, scrollbar)
+     seguem o tema. Sem isto o ícone do calendário saía preto sobre fundo
+     escuro e sumia. */
+  color-scheme: dark;
   --color-bg:        #0f1117;
   --color-bg-2:      #1a1d27;
   --color-bg-3:      #22263a;
@@ -40,6 +69,18 @@ ul, ol { list-style: none; }
   --shadow-sm: 0 1px 3px rgba(0,0,0,0.4);
   --shadow-md: 0 4px 12px rgba(0,0,0,0.5);
   --shadow-lg: 0 8px 32px rgba(0,0,0,0.6);
+  /* ── Escala de raio ──
+     Uma escala só, para o sistema inteiro:
+       xs   4px  detalhes: tag, amostra de cor, anel de foco, scrollbar
+       sm   6px  controles: input, botão, ícone pequeno, célula
+       md  10px  blocos internos: item de menu, chip, dropdown, aviso
+       lg  14px  superfícies: card, tabela, modal
+       xl  20px  destaque: card do login, sala de espera
+       full      pílula: badge, switch, barra de progresso
+     Valor literal (8px, 12px, 999px, 0.5rem) NÃO entra em regra nova. Cada
+     literal que existia fazia um canto diferente do vizinho, e a tela ficava
+     com cara de colagem. */
+  --radius-xs: 4px;
   --radius-sm: 6px;
   --radius-md: 10px;
   --radius-lg: 14px;
@@ -72,6 +113,7 @@ ul, ol { list-style: none; }
 }
 
 [data-theme="light"] {
+  color-scheme: light;
   --color-bg:        #f5f7fa;
   --color-bg-2:      #ffffff;
   --color-bg-3:      #edf0f5;
@@ -144,31 +186,27 @@ body {
 .sidebar-brand-wrap {
   display: flex;
   align-items: center;
-  gap: 0.75rem;
+  gap: 8px;
   min-width: 0;
   overflow: hidden;
 }
+/* Lockup da marca, na regra de brand/README.md: ícone = 1,8 × cap-height do
+   wordmark, gap = 25% do ícone. Wordmark a 124px → altura 20px, cap 17,8px,
+   ícone 32px, gap 8px. Os mesmos arquivos do login; a sidebar não tem uma
+   versão própria da marca que possa divergir. */
 .sidebar-brand-icon {
   width: 32px;
   height: 32px;
-  border-radius: var(--radius-sm);
-  background: var(--color-brand);
-  color: #fff;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  font-weight: 800;
-  font-size: 16px;
   flex-shrink: 0;
 }
-.sidebar-brand-text {
-  font-weight: 700;
-  font-size: 17px;
-  color: var(--color-text);
-  white-space: nowrap;
-  overflow: hidden;
+.sidebar-brand-logo {
+  width: 124px;
+  height: auto;
+  min-width: 0;
+  /* Reserva a caixa antes de a imagem chegar: sem isto o topo da barra
+     "pula" um frame no primeiro paint. */
+  aspect-ratio: 2053 / 332;
 }
-.sidebar-brand-text span { color: var(--color-brand); }
 
 .sidebar-collapse-toggle {
   border: 1px solid var(--color-border);
@@ -208,7 +246,7 @@ body {
   scrollbar-color: var(--color-border) transparent;
 }
 .sidebar-nav::-webkit-scrollbar { width: 4px; }
-.sidebar-nav::-webkit-scrollbar-thumb { background: var(--color-border); border-radius: 4px; }
+.sidebar-nav::-webkit-scrollbar-thumb { background: var(--color-border); border-radius: var(--radius-xs); }
 
 .sidebar-group { display: flex; flex-direction: column; }
 /* Vira botao de acordeao: os grupos de configuracao nascem fechados, e e'
@@ -219,14 +257,20 @@ body {
   justify-content: space-between;
   gap: 0.5rem;
   width: 100%;
-  padding: 0.75rem 0.85rem 0.35rem;
-  margin-top: 0.25rem;
-  background: none;
+  /* Faixa: o cabecalho de secao tem fundo proprio, entao le como um
+     rotulo de grupo, nao como mais um item da lista. */
+  padding: 0.4rem 0.7rem;
+  margin: 0.6rem 0 0.35rem;
+  background: var(--color-bg-3);
   border: 0;
+  border-radius: var(--radius-sm);
   cursor: pointer;
   text-align: left;
   font: inherit;
+  transition: background var(--transition);
 }
+.sidebar-group:first-child .sidebar-group-header { margin-top: 0; }
+.sidebar-group-header:hover { background: var(--color-border); }
 .sidebar-group-header:hover .sidebar-group-label { color: var(--color-text-1, #fff); }
 .sidebar-group-chevron {
   flex-shrink: 0;
@@ -260,7 +304,7 @@ body {
      o placeholder a meia opacidade. Tokens funcionam nos dois temas. */
   background: var(--color-bg-3);
   border: 1px solid var(--color-border);
-  border-radius: 6px;
+  border-radius: var(--radius-sm);
   outline: none;
 }
 .sidebar-busca input:focus {
@@ -276,11 +320,12 @@ body {
   opacity: 0.6;
 }
 .sidebar-group-label {
-  font-size: 0.65rem;
+  font-size: 0.68rem;
   font-weight: 700;
-  letter-spacing: 0.08em;
+  letter-spacing: 0.07em;
   text-transform: uppercase;
-  color: var(--color-text-2);
+  color: var(--color-text);
+  opacity: 0.9;
   user-select: none;
   white-space: nowrap;
   overflow: hidden;
@@ -297,7 +342,7 @@ body {
   gap: 0.75rem;
   position: relative;
   padding: 0.6rem 0.85rem;
-  border-radius: var(--radius-xl);
+  border-radius: var(--radius-md);
   color: var(--color-text-2);
   text-decoration: none;
   background: transparent;
@@ -345,7 +390,6 @@ body {
 }
 
 /* Sidebar Collapsed state */
-.sidebar.sidebar-collapsed .sidebar-brand-text,
 .sidebar.sidebar-collapsed .sidebar-nav-label,
 .sidebar.sidebar-collapsed .sidebar-footer-text,
 .sidebar.sidebar-collapsed .sidebar-group-label { display: none; }
@@ -445,7 +489,7 @@ body {
 .header-search input {
   background: var(--color-bg-3);
   border: 1px solid var(--color-border);
-  border-radius: var(--radius-md);
+  border-radius: var(--radius-sm);
   padding: 7px 12px 7px 34px;
   font-size: 13px;
   color: var(--color-text);
@@ -466,7 +510,7 @@ body {
   border: 1px solid var(--color-border);
   background: var(--color-bg-3);
   color: var(--color-text-2);
-  border-radius: var(--radius-md);
+  border-radius: var(--radius-sm);
   width: 36px;
   height: 36px;
   cursor: pointer;
@@ -482,7 +526,7 @@ body {
   align-items: center;
   gap: 0.5rem;
   padding: 0.35rem 0.75rem;
-  border-radius: var(--radius-xl);
+  border-radius: var(--radius-md);
   cursor: pointer;
   transition: all 0.15s ease;
 }
@@ -841,7 +885,7 @@ body {
   align-items: center;
   gap: 4px;
   padding: 2px 9px;
-  border-radius: 20px;
+  border-radius: var(--radius-full);
   font-size: 11.5px;
   font-weight: 600;
   white-space: nowrap;
@@ -1174,25 +1218,100 @@ body {
   grid-template-columns: repeat(auto-fill, minmax(160px, 1fr));
   gap: 14px;
 }
-.saas-tabs {
+/* ── Painel SaaS (SaasLayout.jsx) ──
+   Layout próprio, sem a sidebar do cliente: cabeçalho com a marca, o
+   badge "PAINEL SAAS" e as seções como abas. Mesmo desenho do AlfaControl,
+   com os tokens daqui. */
+.saas-shell {
+  min-height: 100vh;
+  background: var(--color-bg);
+}
+.saas-header {
   display: flex;
-  gap: 8px;
-  flex-wrap: wrap;
-  margin-bottom: 20px;
+  align-items: center;
+  gap: 1.5rem;
+  height: var(--header-height);
+  padding: 0 1.5rem;
+  background: var(--color-bg-2);
+  border-top: 3px solid var(--color-warning);
+  border-bottom: 1px solid var(--color-border);
+  position: sticky;
+  top: 0;
+  z-index: 100;
 }
-.saas-tab-btn {
-  padding: 8px 18px;
-  border-radius: 20px;
-  font-size: 13px;
-  font-weight: 600;
+.saas-header-esq { display: flex; align-items: center; gap: 12px; flex-shrink: 0; }
+/* Lockup na regra de brand/README.md: wordmark 124px → ícone 32px, gap 8px. */
+.saas-brand { display: flex; align-items: center; gap: 8px; }
+.saas-brand-icon { width: 32px; height: 32px; flex-shrink: 0; }
+.saas-brand-logo { width: 124px; height: auto; aspect-ratio: 2053 / 332; }
+/* Âmbar, o acento do AlfaSchool: distingue de longe o painel da Alfa do
+   painel da escola, que usa o teal em tudo. */
+.saas-badge {
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  padding: 3px 9px;
+  border-radius: var(--radius-full);
+  background: var(--color-warning-dim);
+  color: var(--color-warning);
+  white-space: nowrap;
+}
+.saas-header-dir { display: flex; align-items: center; gap: 0.6rem; margin-left: auto; flex-shrink: 0; }
+.saas-ir-escola { gap: 6px; color: var(--color-text-2); }
+.saas-user { background: none; border: 1px solid transparent; }
+.saas-user:hover { background: var(--color-bg-3); }
+.saas-user-avatar {
+  width: 30px;
+  height: 30px;
+  border-radius: 50%;
+  background: var(--color-warning-dim);
+  color: var(--color-warning);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 11px;
+  font-weight: 800;
+  flex-shrink: 0;
+}
+.saas-user-cabecalho { padding: 6px 10px 8px; display: flex; flex-direction: column; gap: 2px; }
+.saas-user-cabecalho strong { font-size: 13px; color: var(--color-text); }
+.saas-user-cabecalho span { font-size: 12px; color: var(--color-text-2); }
+.saas-conteudo { padding: 24px; max-width: 1280px; margin: 0 auto; }
+
+/* Formulário de rede: seções com título curto, em vez de abas — são dois
+   blocos pequenos, e aba esconde campo obrigatório. */
+.saas-form-secao { margin-top: 6px; padding-top: 12px; border-top: 1px solid var(--color-border); }
+.saas-form-secao h3 { font-size: 13.5px; font-weight: 700; margin: 0 0 2px; }
+.saas-form-secao p { font-size: 12.5px; color: var(--color-text-2); margin: 0; }
+.saas-senha { display: flex; gap: 6px; align-items: center; }
+.saas-senha .form-input { flex: 1; }
+.saas-modulos-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 8px; }
+.saas-modulo {
+  display: flex;
+  gap: 10px;
+  align-items: flex-start;
+  padding: 10px 12px;
   border: 1px solid var(--color-border);
-  background: transparent;
-  color: var(--color-text-2);
+  border-radius: var(--radius-md);
+  background: var(--color-bg);
   cursor: pointer;
-  transition: all var(--transition);
+  transition: border-color var(--transition), background var(--transition);
 }
-.saas-tab-btn:hover { background: var(--color-bg-3); color: var(--color-text); }
-.saas-tab-btn.active { background: var(--color-brand); color: #fff; border-color: var(--color-brand); }
+.saas-modulo:hover { border-color: var(--color-text-2); }
+.saas-modulo.marcado { border-color: var(--color-brand); background: var(--color-brand-dim); }
+.saas-modulo input { margin-top: 3px; accent-color: var(--color-brand); flex-shrink: 0; }
+.saas-modulo span { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.saas-modulo strong { font-size: 13px; }
+.saas-modulo small { font-size: 12px; color: var(--color-text-2); line-height: 1.3; }
+.saas-modulos-chips { display: flex; flex-wrap: wrap; gap: 4px; }
+
+@media (max-width: 860px) {
+  .saas-header { padding: 0 0.75rem; gap: 0.75rem; }
+  .saas-badge, .saas-ir-escola span, .saas-user .header-user-name { display: none; }
+  .saas-nav-item span { display: none; }
+  .saas-nav-item { padding: 0 10px; }
+  .saas-conteudo { padding: 16px; }
+}
 
 /* ── Dropdown menu ── */
 .dropdown {
@@ -1371,34 +1490,118 @@ body {
 .truncate { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
 /* ---------------------------------------------------- Perfis e Permissoes */
-/* Cards em grade: um perfil por cartao, com a contagem visivel. Ver "23
-   permissoes" de relance e' mais util do que abrir cada um para descobrir. */
+/* Cards em grade: um perfil por cartao, com um medidor "23 de 46". Ver de
+   relance o quanto do sistema cada funcao enxerga e' mais util do que abrir
+   cada um para descobrir. */
 .perfis-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));
+  grid-template-columns: repeat(auto-fill, minmax(280px, 1fr));
   gap: 1rem;
 }
-.perfil-card { display: flex; flex-direction: column; gap: 0.5rem; }
-.perfil-card-topo { display: flex; align-items: center; justify-content: space-between; gap: 0.5rem; }
-.perfil-card-topo h2 { font-size: 1rem; margin: 0; }
-.perfil-card-desc { font-size: 0.85rem; opacity: 0.75; margin: 0; min-height: 2.4em; }
-.perfil-card-contagem { font-size: 0.8rem; font-weight: 600; opacity: 0.9; margin: 0; }
+.perfil-card {
+  display: flex;
+  flex-direction: column;
+  gap: 0.6rem;
+  padding: 18px 20px 14px;
+  transition: border-color var(--transition), transform var(--transition);
+}
+.perfil-card:hover { border-color: var(--color-brand); }
+.perfil-card-topo { display: flex; align-items: center; gap: 0.75rem; }
+.perfil-card-titulo { display: flex; align-items: center; gap: 0.5rem; flex-wrap: wrap; min-width: 0; }
+.perfil-card-titulo h2 { font-size: 15px; font-weight: 700; margin: 0; }
+.perfil-card-desc {
+  font-size: 13px;
+  color: var(--color-text-2);
+  margin: 0;
+  /* Duas linhas reservadas: cards da mesma fileira ficam alinhados mesmo
+     quando uma descricao e' curta. */
+  min-height: 2.6em;
+  line-height: 1.3;
+}
+.perfil-card-medidor {
+  height: 6px;
+  border-radius: var(--radius-full);
+  background: var(--color-bg-3);
+  overflow: hidden;
+}
+.perfil-card-medidor span {
+  display: block;
+  height: 100%;
+  border-radius: var(--radius-full);
+  background: var(--color-brand);
+  transition: width 0.3s ease;
+}
+.perfil-card-contagem { font-size: 12.5px; color: var(--color-text-2); margin: 0; }
+.perfil-card-contagem strong { color: var(--color-text); font-weight: 700; }
+.perfil-card-rodape {
+  display: flex;
+  justify-content: flex-end;
+  align-items: center;
+  margin-top: auto;
+  padding-top: 8px;
+  border-top: 1px solid var(--color-border);
+}
+.perfil-card-rodape .btn { gap: 6px; }
 .perfil-card-travado {
-  display: flex; align-items: center; gap: 0.35rem;
-  font-size: 0.8rem; opacity: 0.6; margin: 0;
+  display: inline-flex; align-items: center; gap: 0.35rem;
+  font-size: 12px; color: var(--color-text-2); padding: 5px 0;
 }
 
-/* Agrupado por area: 46 checkboxes em lista unica seria ilegivel. */
-.perm-areas { display: flex; flex-direction: column; gap: 1.1rem; max-height: 60vh; overflow-y: auto; }
-.perm-area { border: 1px solid var(--color-border, rgba(255,255,255,0.1)); border-radius: 8px; padding: 0.75rem 0.9rem; }
-.perm-area-topo { display: flex; align-items: baseline; justify-content: space-between; gap: 0.75rem; margin-bottom: 0.5rem; }
-.perm-area-topo h3 { font-size: 0.9rem; margin: 0; }
-.perm-itens { display: grid; grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); gap: 0.35rem 1rem; }
-.perm-item { display: flex; align-items: flex-start; gap: 0.5rem; font-size: 0.85rem; cursor: pointer; }
-.perm-item input { margin-top: 0.2rem; flex-shrink: 0; }
+/* Modal: agrupado por area, duas colunas quando cabe. 46 checkboxes em
+   lista unica seria ilegivel, e 16 caixas empilhadas obrigavam a rolar a
+   tela inteira para achar "Financeiro". */
+.perm-hint { margin-bottom: 14px; }
+.perm-areas {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(330px, 1fr));
+  gap: 10px;
+  align-items: start;
+}
+.perm-area {
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-md);
+  padding: 10px 12px 8px;
+  background: var(--color-bg);
+  transition: border-color var(--transition);
+}
+/* Borda da marca quando a area esta toda marcada; meia intensidade quando
+   parcial. Da' para ler o perfil de longe, sem contar caixa por caixa. */
+.perm-area.completa { border-color: var(--color-brand); }
+.perm-area.parcial  { border-color: color-mix(in srgb, var(--color-brand) 45%, var(--color-border)); }
+.perm-area-topo { display: flex; align-items: center; justify-content: space-between; gap: 0.75rem; margin-bottom: 6px; }
+.perm-area-topo h3 { display: flex; align-items: center; gap: 8px; font-size: 13.5px; font-weight: 700; margin: 0; }
+.perm-area-contagem {
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--color-text-2);
+  background: var(--color-bg-3);
+  padding: 1px 7px;
+  border-radius: var(--radius-full);
+}
+.perm-area.completa .perm-area-contagem { background: var(--color-brand-dim); color: var(--color-brand); }
+.perm-itens { display: flex; flex-direction: column; gap: 2px; }
+.perm-item {
+  display: flex;
+  align-items: flex-start;
+  gap: 9px;
+  font-size: 13px;
+  line-height: 1.35;
+  padding: 5px 7px;
+  margin: 0 -7px;
+  border-radius: var(--radius-sm);
+  cursor: pointer;
+  color: var(--color-text-2);
+  transition: background var(--transition), color var(--transition);
+}
+.perm-item:hover { background: var(--color-bg-3); color: var(--color-text); }
+.perm-item.marcada { color: var(--color-text); }
+.perm-item input { margin-top: 2px; flex-shrink: 0; width: 15px; height: 15px; accent-color: var(--color-brand); cursor: pointer; }
 .perm-item.fixa { opacity: 0.65; cursor: not-allowed; }
 .perm-item-nota { font-size: 0.72rem; opacity: 0.7; display: block; }
-.btn-link { background: none; border: 0; padding: 0; font-size: 0.78rem; color: var(--color-brand, #2f8f9d); cursor: pointer; }
+.perm-resumo { margin-right: auto; font-size: 13px; color: var(--color-text-2); }
+.perm-resumo strong { color: var(--color-text); }
+.btn-link { background: none; border: 0; padding: 0; font-size: 12px; font-weight: 600; color: var(--color-brand); cursor: pointer; white-space: nowrap; }
+.btn-link:hover { text-decoration: underline; }
 
 
 /* =========================================================
@@ -1416,7 +1619,7 @@ body {
 :focus-visible {
   outline: 2px solid var(--color-brand);
   outline-offset: 2px;
-  border-radius: 4px;
+  border-radius: var(--radius-xs);
 }
 .form-input:focus-visible,
 .form-select:focus-visible,
@@ -1546,7 +1749,7 @@ body {
   color: var(--color-text-2);
   background: var(--color-bg-3);
   border: 1px solid var(--color-border);
-  border-radius: 999px;
+  border-radius: var(--radius-full);
 }
 
 .ajuda-regras { display: grid; gap: 10px; }
@@ -1602,3 +1805,176 @@ body {
 .ajuda-resposta-topo strong { font-size: 14px; line-height: 1.4; }
 .ajuda-resposta p { font-size: 13.5px; line-height: 1.7; color: var(--color-text); }
 .ajuda-resposta .btn { margin-top: 12px; }
+
+/* ── Módulo não contratado (ExigeModulo.jsx) ──
+   Tela inteira, centrada, no lugar do conteúdo: quem chegou por URL num
+   bloco que a escola não contratou entende na hora, em vez de ver uma
+   lista vazia e um 403 por requisição no console. */
+.modulo-ausente {
+  max-width: 460px;
+  margin: 12vh auto 0;
+  text-align: center;
+  color: var(--color-text-2);
+}
+.modulo-ausente-icone {
+  width: 56px;
+  height: 56px;
+  margin: 0 auto 1rem;
+  border-radius: var(--radius-md);
+  background: var(--color-brand-dim);
+  color: var(--color-brand);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+.modulo-ausente h2 {
+  font-size: 1.15rem;
+  color: var(--color-text);
+  margin-bottom: 0.5rem;
+}
+.modulo-ausente p { font-size: 0.9rem; line-height: 1.55; }
+.modulo-ausente-dica { margin-top: 0.75rem; font-size: 0.82rem; }
+
+/* Monograma: iniciais numa moeda tingida. A cor vem do nome, estável. */
+.saas-monograma {
+  display: inline-flex; align-items: center; justify-content: center;
+  border-radius: 50%; font-weight: 800; letter-spacing: 0.02em; flex-shrink: 0;
+  border: 1px solid transparent;
+}
+.saas-monograma.tom-brand   { background: var(--color-brand-dim);   color: var(--color-brand); }
+.saas-monograma.tom-info    { background: var(--color-info-dim);    color: var(--color-info); }
+.saas-monograma.tom-success { background: var(--color-success-dim); color: var(--color-success); }
+.saas-monograma.tom-warning { background: var(--color-warning-dim); color: var(--color-warning); }
+.saas-monograma.tom-alfa    { background: var(--color-warning-dim); color: var(--color-warning); font-family: Georgia, "Times New Roman", serif; font-weight: 400; font-size: 1.25em; }
+
+/* Régua de módulos */
+.saas-regua { display: grid; grid-template-columns: repeat(5, 1fr); gap: 4px; }
+.saas-regua-casa {
+  height: 24px; display: flex; align-items: center; justify-content: center;
+  font-size: 11px; font-weight: 600; letter-spacing: 0.01em;
+  border-radius: var(--radius-xs);
+  border: 1px dashed var(--color-border);
+  color: var(--color-text-2); opacity: 0.55;
+  white-space: nowrap; overflow: hidden;
+}
+.saas-regua-casa.tem { background: var(--color-brand-dim); border: 1px solid transparent; color: var(--color-brand); opacity: 1; }
+.saas-regua.compacta { grid-template-columns: repeat(5, 14px); gap: 3px; }
+.saas-regua.compacta .saas-regua-casa { height: 6px; border-radius: var(--radius-full); border: 0; background: var(--color-bg-3); opacity: 1; }
+.saas-regua.compacta .saas-regua-casa.tem { background: var(--color-brand); }
+
+/* Régua: rótulo quando cabe, ícone quando não. Medido pelo próprio
+   container, então o card de plano (estreito) e o de rede (largo)
+   decidem sozinhos. */
+.saas-regua { container-type: inline-size; }
+.saas-regua-icone { display: none; }
+@container (max-width: 319px) {
+  .saas-regua-rotulo { display: none; }
+  .saas-regua-icone { display: block; }
+}
+
+/* Seletor de rede no cabeçalho do SaaS: "Entrar numa escola" abre uma
+   lista com busca; cada linha é a rede com monograma e quantos módulos. */
+.saas-seletor { min-width: 300px; max-width: 360px; padding: 8px; }
+.saas-seletor-busca { position: relative; margin-bottom: 6px; }
+.saas-seletor-busca svg { position: absolute; left: 10px; top: 50%; transform: translateY(-50%); color: var(--color-text-2); }
+.saas-seletor-busca input {
+  width: 100%; padding: 8px 10px 8px 30px; font-size: 13px;
+  background: var(--color-bg); border: 1px solid var(--color-border); border-radius: var(--radius-sm);
+  color: var(--color-text); outline: none;
+}
+.saas-seletor-busca input:focus { border-color: var(--color-brand); }
+.saas-seletor-lista { max-height: 320px; overflow-y: auto; display: flex; flex-direction: column; gap: 2px; }
+.saas-seletor-item {
+  display: grid; grid-template-columns: auto 1fr auto; align-items: center; gap: 10px;
+  width: 100%; padding: 7px 8px; border-radius: var(--radius-sm); text-align: left;
+  color: var(--color-text); transition: background var(--transition);
+}
+.saas-seletor-item:hover:not(:disabled) { background: var(--color-bg-3); }
+.saas-seletor-item:disabled { opacity: 0.5; cursor: not-allowed; }
+.saas-seletor-item > svg { color: var(--color-text-2); }
+.saas-seletor-texto { display: flex; flex-direction: column; gap: 1px; min-width: 0; }
+.saas-seletor-texto strong { font-size: 13px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.saas-seletor-texto small { font-size: 11.5px; color: var(--color-text-2); }
+.saas-seletor-vazio { font-size: 12.5px; color: var(--color-text-2); padding: 10px 8px; margin: 0; }
+.saas-entrar { color: var(--color-brand); }
+
+/* ── Painel SaaS, moldura do AlfaControl ──
+   O cabeçalho do SaaS não tem abas: elas ficam abaixo do título da página,
+   sublinhadas. Dashboard em grupos de KPIs com ícone tingido à esquerda;
+   Redes e Planos em tabela com busca e ações na linha. */
+.saas-tabs {
+  display: flex;
+  gap: 4px;
+  border-bottom: 1px solid var(--color-border);
+  margin: 20px 0 22px;
+}
+@media (max-width: 860px) { .saas-tabs { overflow-x: auto; overflow-y: hidden; } }
+.saas-tab {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 11px 18px;
+  font-size: 13.5px;
+  font-weight: 600;
+  color: var(--color-text-2);
+  border-bottom: 2px solid transparent;
+  margin-bottom: -1px;
+  white-space: nowrap;
+  border-radius: var(--radius-sm) var(--radius-sm) 0 0;
+  transition: color var(--transition), background var(--transition), border-color var(--transition);
+}
+.saas-tab:hover { color: var(--color-text); background: var(--color-bg-3); }
+.saas-tab.active { color: var(--color-brand); border-bottom-color: var(--color-brand); }
+.saas-tab-content { min-height: 320px; }
+
+.saas-kpi-secao { margin-bottom: 28px; }
+.saas-kpi-titulo {
+  font-size: 12px;
+  font-weight: 700;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+  color: var(--color-text-2);
+  margin: 0 0 10px;
+}
+.saas-kpi-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 14px; }
+.saas-kpi {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  padding: 18px 20px;
+  background: var(--color-bg-2);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-lg);
+}
+.saas-kpi-icone {
+  width: 46px;
+  height: 46px;
+  border-radius: var(--radius-md);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+.saas-kpi-icone.brand   { background: var(--color-brand-dim);   color: var(--color-brand); }
+.saas-kpi-icone.success { background: var(--color-success-dim); color: var(--color-success); }
+.saas-kpi-icone.warning { background: var(--color-warning-dim); color: var(--color-warning); }
+.saas-kpi-icone.danger  { background: var(--color-danger-dim);  color: var(--color-danger); }
+.saas-kpi-icone.info    { background: var(--color-info-dim);    color: var(--color-info); }
+.saas-kpi-icone.neutro  { background: var(--color-bg-3);        color: var(--color-text-2); }
+.saas-kpi-valor { font-size: 24px; font-weight: 700; line-height: 1; font-variant-numeric: tabular-nums; }
+.saas-kpi-label { font-size: 12.5px; color: var(--color-text-2); margin-top: 5px; }
+
+.saas-filter-bar { margin-bottom: 14px; }
+.saas-filter-bar .form-select { width: auto; min-width: 180px; }
+.saas-filter-bar .btn-brand { margin-left: auto; }
+.saas-filter-nota { font-size: 13px; color: var(--color-text-2); margin: 0; }
+.saas-busca { position: relative; flex: 1 1 240px; max-width: 400px; }
+.saas-busca svg { position: absolute; left: 12px; top: 50%; transform: translateY(-50%); color: var(--color-text-2); pointer-events: none; }
+.saas-busca .form-input { padding-left: 36px; width: 100%; }
+
+.saas-celula-rede { display: flex; align-items: center; gap: 10px; }
+.saas-celula-modulos { display: flex; align-items: center; gap: 10px; font-size: 12px; color: var(--color-text-2); white-space: nowrap; }
+.saas-mono { font-family: ui-monospace, "SF Mono", Menlo, monospace; font-size: 12.5px; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.saas-linha-suspensa td { opacity: 0.7; }
+.saas-linha-suspensa:hover td { opacity: 1; }
+.saas-entrar { color: var(--color-brand); }

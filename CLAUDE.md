@@ -50,9 +50,11 @@ query** — nao confie num `findById` solto.
 ./scripts/dev.sh test      # testes
 ./scripts/dev.sh reset-db  # apaga e recria o banco
 
-# cenario de demonstracao (Colegio Mundo do Saber)
-docker exec -i alfaschool-mysql mysql -uroot -palfaschool123 alfaschool \
-  < scripts/seed-mundo-do-saber.sql
+# cenario de demonstracao (Colegio Mundo do Saber) — TRES passos, nesta ordem
+SEED="docker exec -i alfaschool-mysql mysql -uroot -palfaschool123 alfaschool"
+$SEED < scripts/seed-mundo-do-saber.sql   # cria a escola
+./scripts/dev.sh restart                  # PermissaoSeeder cria os perfis dela
+$SEED < scripts/seed-mundo-do-saber.sql   # liga cada pessoa ao seu perfil
 
 # fluxo completo contra a API, pelo simulador de leitor
 ./scripts/smoke-fluxo-completo.sh

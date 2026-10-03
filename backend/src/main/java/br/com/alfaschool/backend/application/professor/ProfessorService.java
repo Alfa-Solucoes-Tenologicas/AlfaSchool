@@ -1,7 +1,8 @@
 package br.com.alfaschool.backend.application.professor;
 
+import br.com.alfaschool.backend.shared.TenantReferencia;
+import br.com.alfaschool.backend.infrastructure.persistence.repository.UnitRepository;
 import br.com.alfaschool.backend.shared.validacao.CpfUtils;
-import br.com.alfaschool.backend.application.shared.ReferenciasDoTenant;
 import br.com.alfaschool.backend.application.professor.dto.ProfessorRequest;
 import br.com.alfaschool.backend.application.professor.dto.ProfessorResponse;
 import br.com.alfaschool.backend.domain.professor.Professor;
@@ -20,12 +21,12 @@ import java.util.UUID;
 public class ProfessorService {
 
     private final ProfessorRepository professorRepository;
-    private final ReferenciasDoTenant referencias;
+    private final UnitRepository unitRepository;
 
     public ProfessorService(ProfessorRepository professorRepository,
-                            ReferenciasDoTenant referencias) {
+                            UnitRepository unitRepository) {
         this.professorRepository = professorRepository;
-        this.referencias = referencias;
+        this.unitRepository = unitRepository;
     }
 
     public Page<ProfessorResponse> list(String q, Pageable pageable) {
@@ -54,7 +55,7 @@ public class ProfessorService {
                         "Já existe um professor cadastrado com este CPF: " + p.getNome() + ".");
             });
         }
-        referencias.exigirUnidade(tenantId, request.unitId());
+        TenantReferencia.exigir(unitRepository, request.unitId(), "Unidade não encontrada nesta escola.");
         Professor professor = new Professor();
         professor.setTenantId(tenantId);
         applyRequest(professor, request, cpf);
@@ -74,7 +75,7 @@ public class ProfessorService {
                         "Já existe um professor cadastrado com este CPF: " + p.getNome() + ".");
             });
         }
-        referencias.exigirUnidade(tenantId, request.unitId());
+        TenantReferencia.exigir(unitRepository, request.unitId(), "Unidade não encontrada nesta escola.");
         applyRequest(professor, request, cpf);
         return ProfessorResponse.from(professorRepository.save(professor));
     }

@@ -105,9 +105,15 @@ Para carregar o cenário de demonstração (Colégio Mundo do Saber, com alunos,
 responsáveis, turmas e equipamentos):
 
 ```bash
-docker exec -i alfaschool-mysql mysql -uroot -palfaschool123 alfaschool \
-  < scripts/seed-mundo-do-saber.sql
+SEED="docker exec -i alfaschool-mysql mysql -uroot -palfaschool123 alfaschool"
+$SEED < scripts/seed-mundo-do-saber.sql   # cria a escola
+./scripts/dev.sh restart                  # cria os perfis dela
+$SEED < scripts/seed-mundo-do-saber.sql   # liga cada pessoa ao seu perfil
 ```
+
+São três passos, e a ordem importa: os perfis de uma escola são criados no
+boot da API, e esta escola nasce no primeiro passo — depois do boot. Pular o
+reinício deixa todo mundo entrando sem permissão nenhuma.
 
 Depois entre com qualquer um destes, senha `100%Alfa@`:
 

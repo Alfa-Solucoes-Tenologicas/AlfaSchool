@@ -4,15 +4,13 @@ import br.com.alfaschool.backend.application.aluno.AlunoService;
 import br.com.alfaschool.backend.application.aluno.dto.AlunoRequest;
 import br.com.alfaschool.backend.application.matricula.MatriculaService;
 import br.com.alfaschool.backend.application.matricula.dto.MatriculaRequest;
-import br.com.alfaschool.backend.application.shared.ReferenciasDoTenant;
 import br.com.alfaschool.backend.domain.aluno.Aluno;
 import br.com.alfaschool.backend.domain.matricula.Matricula;
 import br.com.alfaschool.backend.domain.turma.Turma;
+import br.com.alfaschool.backend.application.access.biometria.FotoStorage;
+import br.com.alfaschool.backend.application.access.biometria.FotoUrlAssinada;
 import br.com.alfaschool.backend.infrastructure.persistence.repository.AlunoRepository;
-import br.com.alfaschool.backend.infrastructure.persistence.repository.CursoRepository;
-import br.com.alfaschool.backend.infrastructure.persistence.repository.DisciplinaRepository;
 import br.com.alfaschool.backend.infrastructure.persistence.repository.MatriculaRepository;
-import br.com.alfaschool.backend.infrastructure.persistence.repository.ProfessorRepository;
 import br.com.alfaschool.backend.infrastructure.persistence.repository.TurmaRepository;
 import br.com.alfaschool.backend.infrastructure.persistence.repository.UnitRepository;
 import br.com.alfaschool.backend.security.filter.TenantContext;
@@ -53,26 +51,22 @@ class CadastroRegrasTest {
     @Mock private AlunoRepository alunoRepository;
     @Mock private MatriculaRepository matriculaRepository;
     @Mock private TurmaRepository turmaRepository;
-    @Mock private CursoRepository cursoRepository;
-    @Mock private DisciplinaRepository disciplinaRepository;
-    @Mock private ProfessorRepository professorRepository;
     @Mock private UnitRepository unitRepository;
+    @Mock private FotoStorage fotoStorage;
+    @Mock private FotoUrlAssinada fotoUrlAssinada;
 
     private AlunoService alunos;
     private MatriculaService matriculas;
 
     @BeforeEach
     void setUp() {
-        ReferenciasDoTenant referencias = new ReferenciasDoTenant(
-                unitRepository, alunoRepository, turmaRepository,
-                cursoRepository, disciplinaRepository, professorRepository);
-        alunos = new AlunoService(alunoRepository, referencias);
-        matriculas = new MatriculaService(matriculaRepository, turmaRepository, referencias);
+        alunos = new AlunoService(alunoRepository, fotoStorage, fotoUrlAssinada, unitRepository);
+        matriculas = new MatriculaService(matriculaRepository, alunoRepository, turmaRepository, unitRepository);
         TenantContext.setTenantId(TENANT);
         when(alunoRepository.save(any())).thenAnswer(inv -> inv.getArgument(0));
         when(matriculaRepository.save(any())).thenAnswer(inv -> inv.getArgument(0));
-        when(alunoRepository.existsByIdAndTenantIdAndDeletedFalse(ALUNO, TENANT)).thenReturn(true);
-        when(turmaRepository.existsByIdAndTenantIdAndDeletedFalse(TURMA, TENANT)).thenReturn(true);
+        // TenantReferencia resolve por findById + getTenantId da propria entidade.
+        when(alunoRepository.findById(ALUNO)).thenReturn(Optional.of(alunoDoTenant()));
     }
 
     @AfterEach
@@ -126,22 +120,25 @@ class CadastroRegrasTest {
     @Test
     @DisplayName("unidade de outra escola (ou inexistente) nao e' aceita no aluno")
     void unidadeForaDoTenant() {
+        UUID outra = UUID.randomUUID();
+        when(unitRepository.findById(outra)).thenReturn(Optional.empty());
         AlunoRequest req = new AlunoRequest("Ana", null, null, null, null, null, null, null,
-                null, null, null, null, null, null, null, null, UUID.randomUUID(), null);
+                null, null, null, null, null, null, null, null, outra, null);
         assertThatThrownBy(() -> alunos.create(req))
                 .isInstanceOf(ResponseStatusException.class)
-                .hasMessageContaining("unidade")
+                .hasMessageContaining("Unidade")
                 .extracting(e -> ((ResponseStatusException) e).getStatusCode())
-                .isEqualTo(HttpStatus.UNPROCESSABLE_ENTITY);
+                .isEqualTo(HttpStatus.BAD_REQUEST);
     }
 
     @Test
     @DisplayName("matricula com aluno de outra escola e' recusada antes de gravar")
     void matriculaComAlunoForaDoTenant() {
-        MatriculaRequest req = matriculaCom(UUID.randomUUID(), TURMA);
-        assertThatThrownBy(() -> matriculas.create(req))
+        UUID deOutraEscola = UUID.randomUUID();
+        when(alunoRepository.findById(deOutraEscola)).thenReturn(Optional.empty());
+        assertThatThrownBy(() -> matriculas.create(matriculaCom(deOutraEscola, TURMA)))
                 .isInstanceOf(ResponseStatusException.class)
-                .hasMessageContaining("aluno");
+                .hasMessageContaining("Aluno");
     }
 
     // --------------------------------------------------------- capacidade
@@ -174,6 +171,7 @@ class CadastroRegrasTest {
     @Test
     @DisplayName("o update tambem barra matricula repetida (o create ja barrava)")
     void matriculaDuplicadaNoUpdate() {
+        prepararTurma(40);
         UUID id = UUID.randomUUID();
         Matricula existente = new Matricula();
         existente.setTenantId(TENANT);
@@ -215,12 +213,21 @@ class CadastroRegrasTest {
 
     // ------------------------------------------------------------ apoio
 
+    /** TenantReferencia confere o getTenantId() da propria entidade. */
+    private Aluno alunoDoTenant() {
+        Aluno a = new Aluno();
+        a.setTenantId(TENANT);
+        a.setNome("Ana");
+        return a;
+    }
+
     private void prepararTurma(int capacidade) {
         Turma turma = new Turma();
         turma.setTenantId(TENANT);
         turma.setNome("3o ano A");
         turma.setCapacidadeMaxima(capacidade);
         when(turmaRepository.findById(TURMA)).thenReturn(Optional.of(turma));
+        when(alunoRepository.findById(ALUNO)).thenReturn(Optional.of(alunoDoTenant()));
     }
 
     private AlunoRequest alunoCom(String cpf) {

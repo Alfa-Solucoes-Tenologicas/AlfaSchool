@@ -1,6 +1,8 @@
 package br.com.alfaschool.backend.application.turma;
 
-import br.com.alfaschool.backend.application.shared.ReferenciasDoTenant;
+import br.com.alfaschool.backend.shared.TenantReferencia;
+import br.com.alfaschool.backend.infrastructure.persistence.repository.CursoRepository;
+import br.com.alfaschool.backend.infrastructure.persistence.repository.UnitRepository;
 import br.com.alfaschool.backend.application.turma.dto.TurmaRequest;
 import br.com.alfaschool.backend.application.turma.dto.TurmaResponse;
 import br.com.alfaschool.backend.domain.turma.Turma;
@@ -20,12 +22,15 @@ import java.util.UUID;
 public class TurmaService {
 
     private final TurmaRepository turmaRepository;
-    private final ReferenciasDoTenant referencias;
+    private final UnitRepository unitRepository;
+    private final CursoRepository cursoRepository;
 
     public TurmaService(TurmaRepository turmaRepository,
-                        ReferenciasDoTenant referencias) {
+                        UnitRepository unitRepository,
+                        CursoRepository cursoRepository) {
         this.turmaRepository = turmaRepository;
-        this.referencias = referencias;
+        this.unitRepository = unitRepository;
+        this.cursoRepository = cursoRepository;
     }
 
     public Page<TurmaResponse> list(String q, Pageable pageable) {
@@ -54,8 +59,8 @@ public class TurmaService {
     @Transactional
     public TurmaResponse create(TurmaRequest request) {
         UUID tenantId = requiredTenant();
-        referencias.exigirCurso(tenantId, request.cursoId());
-        referencias.exigirUnidade(tenantId, request.unitId());
+        TenantReferencia.exigir(cursoRepository, request.cursoId(), "Curso não encontrado nesta escola.");
+        TenantReferencia.exigir(unitRepository, request.unitId(), "Unidade não encontrada nesta escola.");
         Turma turma = new Turma();
         turma.setTenantId(tenantId);
         applyRequest(turma, request);
@@ -68,8 +73,8 @@ public class TurmaService {
         Turma turma = turmaRepository.findById(id)
                 .filter(t -> tenantId.equals(t.getTenantId()) && !Boolean.TRUE.equals(t.getDeleted()))
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Turma não encontrada"));
-        referencias.exigirCurso(tenantId, request.cursoId());
-        referencias.exigirUnidade(tenantId, request.unitId());
+        TenantReferencia.exigir(cursoRepository, request.cursoId(), "Curso não encontrado nesta escola.");
+        TenantReferencia.exigir(unitRepository, request.unitId(), "Unidade não encontrada nesta escola.");
         applyRequest(turma, request);
         return TurmaResponse.from(turmaRepository.save(turma));
     }

@@ -208,18 +208,22 @@ ON DUPLICATE KEY UPDATE updated_at = @agora;
 -- Sem um usuario no tenant da escola, nao ha como operar o cenario: o
 -- superadmin vive no tenant Master. A senha e' a mesma do superadmin
 -- (o hash e' copiado de la), entao NAO use este seed em producao.
-INSERT INTO roles (id, tenant_id, name, description, created_at, updated_at, deleted)
-VALUES ('b1000000-0000-0000-0000-000000023001', @tenant, 'SUPER_ADMIN', 'Administrador da escola (cenario de demonstracao)', @agora, @agora, FALSE)
-ON DUPLICATE KEY UPDATE name = VALUES(name), updated_at = @agora;
-
 INSERT INTO users (id, tenant_id, unit_id, name, email, password, active, locked, failed_attempts, must_change_password, created_at, updated_at, deleted)
 SELECT 'b1000000-0000-0000-0000-000000024001', @tenant, @unidade, 'Coordenacao Mundo do Saber',
        'coordenacao@mundodosaber.com', u.password, TRUE, FALSE, 0, FALSE, @agora, @agora, FALSE
 FROM users u WHERE u.email = 'superadmin@alfaschool.com' LIMIT 1
 ON DUPLICATE KEY UPDATE name = VALUES(name), updated_at = @agora;
 
+-- A conta de demonstracao recebe o perfil DIRETOR, que e' o acesso total
+-- DENTRO da escola. Ela recebia um perfil SUPER_ADMIN criado aqui mesmo, no
+-- tenant da escola, e isso parou de funcionar quando o SuperAdminGuard passou
+-- a so' aceitar SUPER_ADMIN no tenant mestre: o papel era filtrado do token,
+-- a conta ficava com zero permissao e TODA acao respondia 403 — inclusive o
+-- smoke do fluxo completo. Perfil de escola se chama DIRETOR.
 INSERT IGNORE INTO user_roles (user_id, role_id)
-VALUES ('b1000000-0000-0000-0000-000000024001', 'b1000000-0000-0000-0000-000000023001');
+SELECT 'b1000000-0000-0000-0000-000000024001', r.id
+  FROM roles r
+ WHERE r.tenant_id = @tenant AND r.name = 'DIRETOR' AND r.deleted = FALSE;
 
 -- ------------------------------------------------------------ biometria
 -- O leitor facial identifica a pessoa por um id NUMERICO proprio
@@ -276,9 +280,16 @@ FROM (
 ) u
 CROSS JOIN (SELECT password FROM users WHERE email = 'superadmin@alfaschool.com' LIMIT 1) base;
 
--- Liga cada usuario ao perfil de mesmo nome. Se o perfil ainda nao existe
--- (primeiro boot antes do seeder), o INSERT simplesmente nao encontra a
--- linha e nada e' criado — rodar o seed de novo depois resolve.
+-- Liga cada usuario ao perfil de mesmo nome.
+--
+-- ATENCAO A ORDEM: os perfis sao criados pelo PermissaoSeeder NO BOOT, para
+-- os tenants que existiam naquele momento. Esta escola nasce aqui, depois do
+-- boot — entao, na primeira vez, estes INSERTs nao encontram perfil nenhum e
+-- todo mundo fica sem permissao. Rodar a seed de novo NAO resolve sozinho:
+--
+--     1. carregue a seed        2. ./scripts/dev.sh restart        3. carregue a seed de novo
+--
+-- O passo 2 e' o que cria os perfis da escola nova.
 INSERT IGNORE INTO user_roles (user_id, role_id)
 SELECT m.user_id, r.id
 FROM (

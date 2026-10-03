@@ -1,12 +1,15 @@
 import { Routes, Route, Navigate } from "react-router-dom";
 import { useAuth } from "./contexts/AuthContext";
 import { AdminLayout } from "./layouts/AdminLayout";
+import { ExigeModulo } from "./components/ExigeModulo";
+import { SaasLayout } from "./layouts/SaasLayout";
+import { SaasVisaoGeralPage } from "./pages/saas/SaasVisaoGeralPage";
+import { SaasPlanosPage } from "./pages/saas/SaasPlanosPage";
 import { LoginPage } from "./pages/LoginPage";
 import { DashboardPage } from "./pages/DashboardPage";
 import { AjudaPage } from "./pages/AjudaPage";
-import { RedesEnsinoPage } from "./pages/RedesEnsinoPage";
+import { RedesEnsinoPage } from "./pages/saas/RedesEnsinoPage";
 import { EscolasPage } from "./pages/EscolasPage";
-import { SaasAdminPage } from "./pages/SaasAdminPage";
 import { CursosPage } from "./pages/CursosPage";
 import { DisciplinasPage } from "./pages/DisciplinasPage";
 import { TurmasPage } from "./pages/TurmasPage";
@@ -83,6 +86,18 @@ function RotaPorPerfil({ children }) {
   if (soResponsavel) {
     return <Navigate to="/portal" replace />;
   }
+
+  // O superadmin vive no tenant MESTRE, que não é escola: o Dashboard da escola
+  // sai vazio (sem alunos/turmas) e parece sistema quebrado — o mesmo motivo do
+  // desvio do responsável acima. O lugar dele é o painel SaaS (/saas), de onde
+  // ele entra numa rede. Só desvia ENQUANTO está no mestre: ao "entrar numa
+  // rede" (selecionar-rede) o tenantNome passa a existir e ele vê o Dashboard
+  // daquela escola normalmente. Sem isto, logar como superadmin caía num
+  // Dashboard vazio e dava a impressão de "não tenho acesso a nada".
+  const superAdminNoMestre = roles.includes("SUPER_ADMIN") && !user?.tenantNome;
+  if (superAdminNoMestre) {
+    return <Navigate to="/saas" replace />;
+  }
   return children;
 }
 
@@ -138,62 +153,58 @@ export default function App() {
         <Route path="financeiro" element={<FinanceiroPage />} />
         {/* Escola */}
         <Route path="dispositivos" element={<DispositivosPage />} />
-        {/* Controle de acesso */}
-        <Route path="access/coordenacao" element={<CoordenacaoPage />} />
-        {/* Controle de Acesso — cadastros, permanência e relatórios (fatia H) */}
-        <Route path="access/portarias" element={<PortariasPage />} />
-        <Route path="access/zonas" element={<ZonasPage />} />
-        <Route path="access/salas" element={<SalasPage />} />
-        <Route path="access/turma-salas" element={<TurmaSalasPage />} />
-        <Route path="access/jornadas" element={<JornadasPage />} />
-        <Route path="access/aluno-jornadas" element={<AlunoJornadasPage />} />
-        <Route path="access/calendario" element={<CalendarioPage />} />
-        <Route
-          path="access/pessoas-autorizadas"
-          element={<PessoasAutorizadasPage />}
-        />
-        <Route path="access/autorizacoes" element={<AutorizacoesPage />} />
-        <Route path="access/restricoes" element={<RestricoesPage />} />
-        <Route
-          path="access/equipamentos"
-          element={<EquipamentosAccessPage />}
-        />
-        <Route path="access/paineis" element={<PaineisPage />} />
-        <Route path="access/permanencia" element={<PermanenciaPage />} />
-        <Route path="access/presentes-agora" element={<PresentesAgoraPage />} />
-        <Route path="access/relatorios" element={<RelatoriosAccessPage />} />
-        <Route path="access/ocorrencias" element={<OcorrenciasPage />} />
+        {/* Controle de acesso — bloco contratável. A rota-mãe explica quando
+            a escola não tem o módulo, em vez de deixar cada tela dar 403. */}
+        <Route element={<ExigeModulo codigo="ACCESS" />}>
+          <Route path="access/coordenacao" element={<CoordenacaoPage />} />
+          {/* Cadastros, permanência e relatórios (fatia H) */}
+          <Route path="access/portarias" element={<PortariasPage />} />
+          <Route path="access/zonas" element={<ZonasPage />} />
+          <Route path="access/salas" element={<SalasPage />} />
+          <Route path="access/turma-salas" element={<TurmaSalasPage />} />
+          <Route path="access/jornadas" element={<JornadasPage />} />
+          <Route path="access/aluno-jornadas" element={<AlunoJornadasPage />} />
+          <Route path="access/calendario" element={<CalendarioPage />} />
+          <Route
+            path="access/pessoas-autorizadas"
+            element={<PessoasAutorizadasPage />}
+          />
+          <Route path="access/autorizacoes" element={<AutorizacoesPage />} />
+          <Route path="access/restricoes" element={<RestricoesPage />} />
+          <Route
+            path="access/equipamentos"
+            element={<EquipamentosAccessPage />}
+          />
+          <Route path="access/paineis" element={<PaineisPage />} />
+          <Route path="access/permanencia" element={<PermanenciaPage />} />
+          <Route path="access/presentes-agora" element={<PresentesAgoraPage />} />
+          <Route path="access/relatorios" element={<RelatoriosAccessPage />} />
+          <Route path="access/ocorrencias" element={<OcorrenciasPage />} />
+        </Route>
 
         {/* Sistema */}
         <Route path="usuarios" element={<UsuariosPage />} />
         <Route path="perfis" element={<PerfisPermissoesPage />} />
         <Route path="auditoria" element={<AuditoriaPage />} />
 
-        {/* SUPER_ADMIN only */}
-        <Route
-          path="redes"
-          element={
-            <ProtectedRoute requiredRoles={["SUPER_ADMIN"]}>
-              <RedesEnsinoPage />
-            </ProtectedRoute>
-          }
-        />
-        <Route
-          path="escolas"
-          element={
-            <ProtectedRoute requiredRoles={["SUPER_ADMIN"]}>
-              <EscolasPage />
-            </ProtectedRoute>
-          }
-        />
-        <Route
-          path="saas"
-          element={
-            <ProtectedRoute requiredRoles={["SUPER_ADMIN"]}>
-              <SaasAdminPage />
-            </ProtectedRoute>
-          }
-        />
+        {/* Escolas (unidades) são da própria rede: quem tem ESCOLA_VER vê.
+            Ficavam presas ao SUPER_ADMIN por engano. */}
+        <Route path="escolas" element={<EscolasPage />} />
+      </Route>
+
+      {/* Painel SaaS — a administração da Alfa, fora do painel da escola.
+          Layout próprio, sem sidebar, como no AlfaControl. */}
+      <Route
+        path="/saas"
+        element={
+          <ProtectedRoute requiredRoles={["SUPER_ADMIN"]}>
+            <SaasLayout />
+          </ProtectedRoute>
+        }
+      >
+        <Route index element={<SaasVisaoGeralPage />} />
+        <Route path="redes" element={<RedesEnsinoPage />} />
+        <Route path="planos" element={<SaasPlanosPage />} />
       </Route>
 
       {/* Portal da Família — layout próprio, sem sidebar administrativa (fatia H) */}
