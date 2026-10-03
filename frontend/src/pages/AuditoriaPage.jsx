@@ -100,8 +100,8 @@ export function AuditoriaPage() {
         <div className="card-body">
           <div className="filter-bar">
             <div className="form-field">
-              <label className="form-label">Módulo</label>
-              <select
+              <label className="form-label" htmlFor="auditoria-m-dulo">Módulo</label>
+              <select id="auditoria-m-dulo"
                 className="form-select"
                 value={filters.modulo}
                 onChange={(e) => setFilters((f) => ({ ...f, modulo: e.target.value }))}
@@ -113,8 +113,8 @@ export function AuditoriaPage() {
               </select>
             </div>
             <div className="form-field">
-              <label className="form-label">Ação</label>
-              <select
+              <label className="form-label" htmlFor="auditoria-a-o">Ação</label>
+              <select id="auditoria-a-o"
                 className="form-select"
                 value={filters.acao}
                 onChange={(e) => setFilters((f) => ({ ...f, acao: e.target.value }))}
@@ -129,8 +129,8 @@ export function AuditoriaPage() {
               </select>
             </div>
             <div className="form-field">
-              <label className="form-label">Data início</label>
-              <input
+              <label className="form-label" htmlFor="auditoria-data-in-cio">Data início</label>
+              <input id="auditoria-data-in-cio"
                 type="date"
                 className="form-input"
                 value={filters.dataInicio}
@@ -138,8 +138,8 @@ export function AuditoriaPage() {
               />
             </div>
             <div className="form-field">
-              <label className="form-label">Data fim</label>
-              <input
+              <label className="form-label" htmlFor="auditoria-data-fim">Data fim</label>
+              <input id="auditoria-data-fim"
                 type="date"
                 className="form-input"
                 value={filters.dataFim}

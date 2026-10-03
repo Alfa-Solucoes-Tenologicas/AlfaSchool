@@ -75,8 +75,8 @@ export function PortalHistoricoPage() {
         <div className="card-body">
           <div className="filter-bar">
             <div className="form-field" style={{ flex: 1 }}>
-              <label className="form-label">Aluno</label>
-              <select className="form-select" value={alunoId} onChange={(e) => setAlunoId(e.target.value)}>
+              <label className="form-label" htmlFor="portalhistorico-aluno-id">Aluno</label>
+              <select id="portalhistorico-aluno-id" className="form-select" value={alunoId} onChange={(e) => setAlunoId(e.target.value)}>
                 {filhos.length === 0 && <option value="">Nenhum aluno vinculado</option>}
                 {filhos.map((f) => (
                   <option key={f.alunoId || f.id} value={f.alunoId || f.id}>
@@ -86,12 +86,12 @@ export function PortalHistoricoPage() {
               </select>
             </div>
             <div className="form-field">
-              <label className="form-label">De</label>
-              <input className="form-input" type="date" value={inicio} onChange={(e) => setInicio(e.target.value)} />
+              <label className="form-label" htmlFor="portalhistorico-inicio">De</label>
+              <input id="portalhistorico-inicio" className="form-input" type="date" value={inicio} onChange={(e) => setInicio(e.target.value)} />
             </div>
             <div className="form-field">
-              <label className="form-label">Até</label>
-              <input className="form-input" type="date" value={fim} onChange={(e) => setFim(e.target.value)} />
+              <label className="form-label" htmlFor="portalhistorico-fim">Até</label>
+              <input id="portalhistorico-fim" className="form-input" type="date" value={fim} onChange={(e) => setFim(e.target.value)} />
             </div>
             <div className="form-field">
               <label className="form-label">&nbsp;</label>

@@ -1,5 +1,5 @@
 import { useState, useEffect, useCallback, useMemo } from "react";
-import { accessApi, carregarAuxiliar, comoLista, qs } from "../../services/accessCadastrosApi";
+import { accessApi, carregarAuxiliar, comoLista } from "../../services/accessCadastrosApi";
 import { Modal } from "../../components/Modal";
 import { Icon } from "../../components/Icon";
 import { BlocoEstado } from "../../components/access/EstadoLista";
@@ -403,8 +403,8 @@ export function CalendarioPage() {
             <div className="form-grid">
               <div className="form-grid-2">
                 <div className="form-field">
-                  <label className="form-label required">{editor.intervalo ? "De" : "Data"}</label>
-                  <input
+                  <label className="form-label required" htmlFor="calendario-editor-intervalo-de-data">{editor.intervalo ? "De" : "Data"}</label>
+                  <input id="calendario-editor-intervalo-de-data"
                     className={`form-input ${erros.data ? "error" : ""}`}
                     type="date"
                     value={editor.data}
@@ -417,8 +417,8 @@ export function CalendarioPage() {
                 </div>
                 {editor.intervalo && (
                   <div className="form-field">
-                    <label className="form-label required">Até</label>
-                    <input
+                    <label className="form-label required" htmlFor="calendario-at">Até</label>
+                    <input id="calendario-at"
                       className={`form-input ${erros.dataFim ? "error" : ""}`}
                       type="date"
                       value={editor.dataFim}
@@ -451,8 +451,8 @@ export function CalendarioPage() {
               )}
 
               <div className="form-field">
-                <label className="form-label required">Tipo de dia</label>
-                <select
+                <label className="form-label required" htmlFor="calendario-tipo-de-dia">Tipo de dia</label>
+                <select id="calendario-tipo-de-dia"
                   className={`form-select ${erros.tipo ? "error" : ""}`}
                   value={editor.tipo}
                   onChange={(e) => {
@@ -470,8 +470,8 @@ export function CalendarioPage() {
               </div>
 
               <div className="form-field">
-                <label className={`form-label ${editor.tipo === "EVENTO" ? "required" : ""}`}>Descrição</label>
-                <input
+                <label className={`form-label ${editor.tipo === "EVENTO" ? "required" : ""}`} htmlFor="calendario-descri-o">Descrição</label>
+                <input id="calendario-descri-o"
                   className={`form-input ${erros.descricao ? "error" : ""}`}
                   value={editor.descricao}
                   onChange={(e) => {
@@ -484,8 +484,8 @@ export function CalendarioPage() {
               </div>
 
               <div className="form-field">
-                <label className="form-label">Unidade</label>
-                <select
+                <label className="form-label" htmlFor="calendario-unidade">Unidade</label>
+                <select id="calendario-unidade"
                   className="form-select"
                   value={editor.unidadeId}
                   onChange={(e) => setEditor((p) => ({ ...p, unidadeId: e.target.value }))}

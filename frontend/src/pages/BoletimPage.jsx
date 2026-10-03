@@ -154,8 +154,8 @@ export function BoletimPage() {
           <div style={{ display: "flex", gap: 14, flexWrap: "wrap", alignItems: "flex-end" }}>
             {/* Turma */}
             <div className="form-field" style={{ flex: "1 1 180px" }}>
-              <label className="form-label">Turma</label>
-              <select
+              <label className="form-label" htmlFor="boletim-turma-id">Turma</label>
+              <select id="boletim-turma-id"
                 className="form-select"
                 value={turmaId}
                 onChange={(e) => {
@@ -175,8 +175,8 @@ export function BoletimPage() {
 
             {/* Aluno */}
             <div className="form-field" style={{ flex: "2 1 220px" }}>
-              <label className="form-label">Aluno (Matrícula)</label>
-              <select
+              <label className="form-label" htmlFor="boletim-matricula-id">Aluno (Matrícula)</label>
+              <select id="boletim-matricula-id"
                 className="form-select"
                 value={matriculaId}
                 onChange={(e) => { setMatriculaId(e.target.value); setBoletim(null); }}
@@ -193,8 +193,8 @@ export function BoletimPage() {
 
             {/* Período */}
             <div className="form-field" style={{ flex: "1 1 160px" }}>
-              <label className="form-label">Período</label>
-              <select
+              <label className="form-label" htmlFor="boletim-periodo">Período</label>
+              <select id="boletim-periodo"
                 className="form-select"
                 value={periodo}
                 onChange={(e) => setPeriodo(e.target.value)}

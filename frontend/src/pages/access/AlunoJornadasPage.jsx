@@ -410,8 +410,8 @@ export function AlunoJornadasPage() {
         <Feedback tipo="erro" mensagem={erroForm} />
         <div className="form-grid">
           <div className="form-field">
-            <label className="form-label required">Aluno</label>
-            <select
+            <label className="form-label required" htmlFor="alunojornadas-aluno-id">Aluno</label>
+            <select id="alunojornadas-aluno-id"
               className={`form-select ${erros.alunoId ? "error" : ""}`}
               value={form.alunoId}
               onChange={(e) => {
@@ -430,8 +430,8 @@ export function AlunoJornadasPage() {
           </div>
 
           <div className="form-field">
-            <label className="form-label required">Jornada</label>
-            <select
+            <label className="form-label required" htmlFor="alunojornadas-jornada-id">Jornada</label>
+            <select id="alunojornadas-jornada-id"
               className={`form-select ${erros.jornadaId ? "error" : ""}`}
               value={form.jornadaId}
               onChange={(e) => {
@@ -451,8 +451,8 @@ export function AlunoJornadasPage() {
 
           <div className="form-grid-2">
             <div className="form-field">
-              <label className="form-label required">Vigência — início</label>
-              <input
+              <label className="form-label required" htmlFor="alunojornadas-vigencia-inicio">Vigência — início</label>
+              <input id="alunojornadas-vigencia-inicio"
                 className={`form-input ${erros.vigenciaInicio ? "error" : ""}`}
                 type="date"
                 value={form.vigenciaInicio}
@@ -464,8 +464,8 @@ export function AlunoJornadasPage() {
               {erros.vigenciaInicio && <span className="form-error">{erros.vigenciaInicio}</span>}
             </div>
             <div className="form-field">
-              <label className="form-label">Vigência — fim</label>
-              <input
+              <label className="form-label" htmlFor="alunojornadas-vigencia-fim">Vigência — fim</label>
+              <input id="alunojornadas-vigencia-fim"
                 className={`form-input ${erros.vigenciaFim ? "error" : ""}`}
                 type="date"
                 value={form.vigenciaFim}
@@ -507,8 +507,8 @@ export function AlunoJornadasPage() {
         <div className="form-grid">
           <div className="form-grid-2">
             <div className="form-field">
-              <label className="form-label required">Turma</label>
-              <select
+              <label className="form-label required" htmlFor="alunojornadas-turma">Turma</label>
+              <select id="alunojornadas-turma"
                 className={`form-select ${errosLote.turmaId ? "error" : ""}`}
                 value={lote.turmaId}
                 onChange={(e) => {
@@ -526,8 +526,8 @@ export function AlunoJornadasPage() {
               {errosLote.turmaId && <span className="form-error">{errosLote.turmaId}</span>}
             </div>
             <div className="form-field">
-              <label className="form-label required">Jornada</label>
-              <select
+              <label className="form-label required" htmlFor="alunojornadas-jornada">Jornada</label>
+              <select id="alunojornadas-jornada"
                 className={`form-select ${errosLote.jornadaId ? "error" : ""}`}
                 value={lote.jornadaId}
                 onChange={(e) => {
@@ -547,8 +547,8 @@ export function AlunoJornadasPage() {
           </div>
           <div className="form-grid-2">
             <div className="form-field">
-              <label className="form-label required">Vigência — início</label>
-              <input
+              <label className="form-label required" htmlFor="alunojornadas-vig-ncia-in-cio">Vigência — início</label>
+              <input id="alunojornadas-vig-ncia-in-cio"
                 className={`form-input ${errosLote.vigenciaInicio ? "error" : ""}`}
                 type="date"
                 value={lote.vigenciaInicio}
@@ -560,8 +560,8 @@ export function AlunoJornadasPage() {
               {errosLote.vigenciaInicio && <span className="form-error">{errosLote.vigenciaInicio}</span>}
             </div>
             <div className="form-field">
-              <label className="form-label">Vigência — fim</label>
-              <input
+              <label className="form-label" htmlFor="alunojornadas-vig-ncia-fim">Vigência — fim</label>
+              <input id="alunojornadas-vig-ncia-fim"
                 className={`form-input ${errosLote.vigenciaFim ? "error" : ""}`}
                 type="date"
                 value={lote.vigenciaFim}

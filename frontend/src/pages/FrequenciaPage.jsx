@@ -86,22 +86,22 @@ export function FrequenciaPage() {
         <div className="card-body">
           <div className="filter-bar">
             <div className="form-field" style={{ flex: 1 }}>
-              <label className="form-label">Turma</label>
-              <select className="form-select" value={turmaId} onChange={e => setTurmaId(e.target.value)}>
+              <label className="form-label" htmlFor="frequencia-turma-id">Turma</label>
+              <select id="frequencia-turma-id" className="form-select" value={turmaId} onChange={e => setTurmaId(e.target.value)}>
                 <option value="">Selecione uma turma</option>
                 {turmas.map(t => <option key={t.id} value={t.id}>{t.nome} — {t.anoLetivo}</option>)}
               </select>
             </div>
             <div className="form-field" style={{ flex: 1 }}>
-              <label className="form-label">Disciplina</label>
-              <select className="form-select" value={disciplinaId} onChange={e => setDisciplinaId(e.target.value)}>
+              <label className="form-label" htmlFor="frequencia-disciplina-id">Disciplina</label>
+              <select id="frequencia-disciplina-id" className="form-select" value={disciplinaId} onChange={e => setDisciplinaId(e.target.value)}>
                 <option value="">Selecione uma disciplina</option>
                 {disciplinas.map(d => <option key={d.id} value={d.id}>{d.nome}</option>)}
               </select>
             </div>
             <div className="form-field">
-              <label className="form-label">Data</label>
-              <input className="form-input" type="date" value={data} onChange={e => setData(e.target.value)} />
+              <label className="form-label" htmlFor="frequencia-data">Data</label>
+              <input id="frequencia-data" className="form-input" type="date" value={data} onChange={e => setData(e.target.value)} />
             </div>
           </div>
         </div>

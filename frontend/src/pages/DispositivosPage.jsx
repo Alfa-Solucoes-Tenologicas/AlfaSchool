@@ -276,39 +276,39 @@ export function DispositivosPage() {
       >
         <div className="form-grid">
           <div className="form-field">
-            <label className="form-label required">Nome do Dispositivo</label>
-            <input className="form-input" value={form.nome} onChange={f("nome")} placeholder="Ex: Computador Sala 1" />
+            <label className="form-label required" htmlFor="dispositivos-nome">Nome do Dispositivo</label>
+            <input id="dispositivos-nome" className="form-input" value={form.nome} onChange={f("nome")} placeholder="Ex: Computador Sala 1" />
           </div>
           <div className="form-grid-2">
             <div className="form-field">
-              <label className="form-label">Tipo</label>
-              <select className="form-select" value={form.tipo} onChange={f("tipo")}>
+              <label className="form-label" htmlFor="dispositivos-tipo">Tipo</label>
+              <select id="dispositivos-tipo" className="form-select" value={form.tipo} onChange={f("tipo")}>
                 {TIPOS.map((t) => <option key={t} value={t}>{t}</option>)}
               </select>
             </div>
             <div className="form-field">
-              <label className="form-label">Número de Série</label>
-              <input className="form-input" value={form.serial} onChange={f("serial")} placeholder="SN: ..." />
+              <label className="form-label" htmlFor="dispositivos-serial">Número de Série</label>
+              <input id="dispositivos-serial" className="form-input" value={form.serial} onChange={f("serial")} placeholder="SN: ..." />
             </div>
           </div>
           <div className="form-grid-2">
             <div className="form-field">
-              <label className="form-label">Fabricante</label>
-              <input className="form-input" value={form.fabricante} onChange={f("fabricante")} placeholder="Ex: Dell, HP, Lenovo..." />
+              <label className="form-label" htmlFor="dispositivos-fabricante">Fabricante</label>
+              <input id="dispositivos-fabricante" className="form-input" value={form.fabricante} onChange={f("fabricante")} placeholder="Ex: Dell, HP, Lenovo..." />
             </div>
             <div className="form-field">
-              <label className="form-label">Modelo</label>
-              <input className="form-input" value={form.modelo} onChange={f("modelo")} placeholder="Ex: Inspiron 3000" />
+              <label className="form-label" htmlFor="dispositivos-modelo">Modelo</label>
+              <input id="dispositivos-modelo" className="form-input" value={form.modelo} onChange={f("modelo")} placeholder="Ex: Inspiron 3000" />
             </div>
           </div>
           <div className="form-grid-2">
             <div className="form-field">
-              <label className="form-label">Endereço IP</label>
-              <input className="form-input" value={form.ip} onChange={f("ip")} placeholder="192.168.0.100" />
+              <label className="form-label" htmlFor="dispositivos-ip">Endereço IP</label>
+              <input id="dispositivos-ip" className="form-input" value={form.ip} onChange={f("ip")} placeholder="192.168.0.100" />
             </div>
             <div className="form-field">
-              <label className="form-label">Porta</label>
-              <input className="form-input" type="number" min="1" max="65535" value={form.porta} onChange={f("porta")} placeholder="80" />
+              <label className="form-label" htmlFor="dispositivos-porta">Porta</label>
+              <input id="dispositivos-porta" className="form-input" type="number" min="1" max="65535" value={form.porta} onChange={f("porta")} placeholder="80" />
             </div>
           </div>
           <label className="form-checkbox">

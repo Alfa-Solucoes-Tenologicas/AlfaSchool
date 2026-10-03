@@ -326,24 +326,24 @@ export function SaasAdminPage() {
       >
         <div className="form-grid">
           <div className="form-field">
-            <label className="form-label required">Nome do Plano</label>
-            <input className="form-input" value={planForm.nome}
+            <label className="form-label required" htmlFor="saasadmin-nome-do-plano">Nome do Plano</label>
+            <input id="saasadmin-nome-do-plano" className="form-input" value={planForm.nome}
               onChange={(e) => setPlanForm((f) => ({ ...f, nome: e.target.value }))} placeholder="Ex: Básico, Profissional..." />
           </div>
           <div className="form-field">
-            <label className="form-label">Descrição</label>
-            <textarea className="form-textarea" value={planForm.descricao}
+            <label className="form-label" htmlFor="saasadmin-descri-o">Descrição</label>
+            <textarea id="saasadmin-descri-o" className="form-textarea" value={planForm.descricao}
               onChange={(e) => setPlanForm((f) => ({ ...f, descricao: e.target.value }))} rows={2} />
           </div>
           <div className="form-grid-2">
             <div className="form-field">
-              <label className="form-label required">Preço Mensal (R$)</label>
-              <input className="form-input" type="number" min="0" step="0.01" value={planForm.preco}
+              <label className="form-label required" htmlFor="saasadmin-pre-o-mensal-r">Preço Mensal (R$)</label>
+              <input id="saasadmin-pre-o-mensal-r" className="form-input" type="number" min="0" step="0.01" value={planForm.preco}
                 onChange={(e) => setPlanForm((f) => ({ ...f, preco: e.target.value }))} placeholder="0.00" />
             </div>
             <div className="form-field">
-              <label className="form-label">Limite de Alunos</label>
-              <input className="form-input" type="number" min="0" value={planForm.limiteAlunos}
+              <label className="form-label" htmlFor="saasadmin-limite-de-alunos">Limite de Alunos</label>
+              <input id="saasadmin-limite-de-alunos" className="form-input" type="number" min="0" value={planForm.limiteAlunos}
                 onChange={(e) => setPlanForm((f) => ({ ...f, limiteAlunos: e.target.value }))} placeholder="0 = ilimitado" />
             </div>
           </div>

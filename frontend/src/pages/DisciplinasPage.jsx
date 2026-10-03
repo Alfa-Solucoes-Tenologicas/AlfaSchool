@@ -161,44 +161,44 @@ export function DisciplinasPage() {
           <button className="btn btn-brand" onClick={save} disabled={saving}>{saving ? "Salvando..." : "Salvar"}</button></>}>
         <div className="form-grid">
           <div className="form-field">
-            <label className="form-label required">Nome da Disciplina</label>
-            <input className="form-input" value={form.nome} onChange={f("nome")} placeholder="Ex: Matemática" />
+            <label className="form-label required" htmlFor="disciplinas-nome">Nome da Disciplina</label>
+            <input id="disciplinas-nome" className="form-input" value={form.nome} onChange={f("nome")} placeholder="Ex: Matemática" />
           </div>
           <div className="form-grid-2">
-            <div className="form-field"><label className="form-label">Código</label>
-              <input className="form-input" value={form.codigo} onChange={f("codigo")} placeholder="MAT-01" /></div>
-            <div className="form-field"><label className="form-label">Carga Horária (h)</label>
-              <input className="form-input" type="number" min="1" value={form.cargaHoraria} onChange={f("cargaHoraria")} placeholder="80" /></div>
+            <div className="form-field"><label className="form-label" htmlFor="disciplinas-codigo">Código</label>
+              <input id="disciplinas-codigo" className="form-input" value={form.codigo} onChange={f("codigo")} placeholder="MAT-01" /></div>
+            <div className="form-field"><label className="form-label" htmlFor="disciplinas-carga-horaria">Carga Horária (h)</label>
+              <input id="disciplinas-carga-horaria" className="form-input" type="number" min="1" value={form.cargaHoraria} onChange={f("cargaHoraria")} placeholder="80" /></div>
           </div>
           <div className="form-field">
-            <label className="form-label">Curso vinculado</label>
-            <select className="form-select" value={form.cursoId} onChange={f("cursoId")}>
+            <label className="form-label" htmlFor="disciplinas-curso-id">Curso vinculado</label>
+            <select id="disciplinas-curso-id" className="form-select" value={form.cursoId} onChange={f("cursoId")}>
               <option value="">Nenhum</option>
               {cursos.map(c => <option key={c.id} value={c.id}>{c.nome}</option>)}
             </select>
           </div>
           <div className="form-grid-2">
-            <div className="form-field"><label className="form-label">Tipo</label>
-              <select className="form-select" value={form.tipo} onChange={f("tipo")}>
+            <div className="form-field"><label className="form-label" htmlFor="disciplinas-tipo">Tipo</label>
+              <select id="disciplinas-tipo" className="form-select" value={form.tipo} onChange={f("tipo")}>
                 <option value="">Selecione...</option>
                 {TIPOS.map(t => <option key={t} value={t}>{t}</option>)}
               </select>
             </div>
-            <div className="form-field"><label className="form-label">Tipo de Avaliação</label>
-              <select className="form-select" value={form.tipoAvaliacao} onChange={f("tipoAvaliacao")}>
+            <div className="form-field"><label className="form-label" htmlFor="disciplinas-tipo-avaliacao">Tipo de Avaliação</label>
+              <select id="disciplinas-tipo-avaliacao" className="form-select" value={form.tipoAvaliacao} onChange={f("tipoAvaliacao")}>
                 <option value="">Selecione...</option>
                 {TIPOS_AVALIACAO.map(t => <option key={t} value={t}>{t}</option>)}
               </select>
             </div>
           </div>
           <div className="form-grid-2">
-            <div className="form-field"><label className="form-label">Nota Máxima</label>
-              <input className="form-input" type="number" min="0" max="100" step="0.1" value={form.notaMaxima} onChange={f("notaMaxima")} placeholder="10.0" /></div>
-            <div className="form-field"><label className="form-label">Peso</label>
-              <input className="form-input" type="number" min="0" step="0.1" value={form.peso} onChange={f("peso")} placeholder="1.0" /></div>
+            <div className="form-field"><label className="form-label" htmlFor="disciplinas-nota-maxima">Nota Máxima</label>
+              <input id="disciplinas-nota-maxima" className="form-input" type="number" min="0" max="100" step="0.1" value={form.notaMaxima} onChange={f("notaMaxima")} placeholder="10.0" /></div>
+            <div className="form-field"><label className="form-label" htmlFor="disciplinas-peso">Peso</label>
+              <input id="disciplinas-peso" className="form-input" type="number" min="0" step="0.1" value={form.peso} onChange={f("peso")} placeholder="1.0" /></div>
           </div>
-          <div className="form-field"><label className="form-label">Descrição</label>
-            <textarea className="form-textarea" value={form.descricao} onChange={f("descricao")} rows={3} /></div>
+          <div className="form-field"><label className="form-label" htmlFor="disciplinas-descricao">Descrição</label>
+            <textarea id="disciplinas-descricao" className="form-textarea" value={form.descricao} onChange={f("descricao")} rows={3} /></div>
           <div style={{ display: "flex", gap: 20 }}>
             <label className="form-checkbox">
               <input type="checkbox" checked={form.permiteRecuperacao} onChange={f("permiteRecuperacao")} />

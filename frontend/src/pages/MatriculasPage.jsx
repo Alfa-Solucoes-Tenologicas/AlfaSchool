@@ -429,8 +429,8 @@ export function MatriculasPage() {
         {step === 2 && (
           <div>
             <div className="form-field" style={{ marginBottom: 16 }}>
-              <label className="form-label">Filtrar turmas</label>
-              <input
+              <label className="form-label" htmlFor="matriculas-turma-search">Filtrar turmas</label>
+              <input id="matriculas-turma-search"
                 className="form-input"
                 value={turmaSearch}
                 onChange={(e) => setTurmaSearch(e.target.value)}
@@ -511,28 +511,28 @@ export function MatriculasPage() {
 
             <div className="form-grid-2">
               <div className="form-field">
-                <label className="form-label">Tipo de Matrícula</label>
-                <select className="form-select" value={matriculaTipo} onChange={(e) => setMatriculaTipo(e.target.value)}>
+                <label className="form-label" htmlFor="matriculas-matricula-tipo">Tipo de Matrícula</label>
+                <select id="matriculas-matricula-tipo" className="form-select" value={matriculaTipo} onChange={(e) => setMatriculaTipo(e.target.value)}>
                   {TIPOS_MATRICULA.map(t => <option key={t} value={t}>{TIPOS_LABELS[t]}</option>)}
                 </select>
               </div>
               <div className="form-field">
-                <label className="form-label">Data da Matrícula</label>
-                <input className="form-input" type="date" value={matriculaData}
+                <label className="form-label" htmlFor="matriculas-matricula-data">Data da Matrícula</label>
+                <input id="matriculas-matricula-data" className="form-input" type="date" value={matriculaData}
                   onChange={(e) => setMatriculaData(e.target.value)} />
               </div>
             </div>
 
             <div className="form-field">
-              <label className="form-label">Desconto (%)</label>
-              <input className="form-input" type="number" min="0" max="100" step="0.01"
+              <label className="form-label" htmlFor="matriculas-matricula-desconto">Desconto (%)</label>
+              <input id="matriculas-matricula-desconto" className="form-input" type="number" min="0" max="100" step="0.01"
                 value={matriculaDesconto} onChange={(e) => setMatriculaDesconto(e.target.value)}
                 placeholder="0.00" />
             </div>
 
             <div className="form-field">
-              <label className="form-label">Observações</label>
-              <textarea className="form-textarea" value={matriculaObs}
+              <label className="form-label" htmlFor="matriculas-matricula-obs">Observações</label>
+              <textarea id="matriculas-matricula-obs" className="form-textarea" value={matriculaObs}
                 onChange={(e) => setMatriculaObs(e.target.value)}
                 placeholder="Observações sobre a matrícula (opcional)..." rows={3} />
             </div>

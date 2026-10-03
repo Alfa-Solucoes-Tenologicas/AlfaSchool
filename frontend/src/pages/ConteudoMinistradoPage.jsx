@@ -170,8 +170,8 @@ export function ConteudoMinistradoPage() {
         <div className="card-body">
           <div style={{ display: "flex", gap: 16, alignItems: "flex-end", flexWrap: "wrap" }}>
             <div className="form-field" style={{ flex: "1 1 220px" }}>
-              <label className="form-label">Turma</label>
-              <select
+              <label className="form-label" htmlFor="conteudoministrado-turma-id">Turma</label>
+              <select id="conteudoministrado-turma-id"
                 className="form-select"
                 value={turmaId}
                 onChange={(e) => setTurmaId(e.target.value)}
@@ -186,8 +186,8 @@ export function ConteudoMinistradoPage() {
             </div>
 
             <div className="form-field" style={{ flex: "1 1 220px" }}>
-              <label className="form-label">Disciplina</label>
-              <select
+              <label className="form-label" htmlFor="conteudoministrado-disciplina-id">Disciplina</label>
+              <select id="conteudoministrado-disciplina-id"
                 className="form-select"
                 value={disciplinaId}
                 onChange={(e) => setDisciplinaId(e.target.value)}
@@ -390,8 +390,8 @@ export function ConteudoMinistradoPage() {
         <form id="conteudo-form" onSubmit={save} style={{ display: "flex", flexDirection: "column", gap: 16 }}>
           {/* Data */}
           <div className="form-field">
-            <label className="form-label required">Data da Aula</label>
-            <input
+            <label className="form-label required" htmlFor="conteudoministrado-data">Data da Aula</label>
+            <input id="conteudoministrado-data"
               type="date"
               className="form-input"
               value={form.data}
@@ -402,8 +402,8 @@ export function ConteudoMinistradoPage() {
 
           {/* Descrição */}
           <div className="form-field">
-            <label className="form-label required">Descrição do Conteúdo</label>
-            <textarea
+            <label className="form-label required" htmlFor="conteudoministrado-descricao">Descrição do Conteúdo</label>
+            <textarea id="conteudoministrado-descricao"
               className="form-textarea"
               rows={4}
               value={form.descricao}
@@ -416,8 +416,8 @@ export function ConteudoMinistradoPage() {
 
           {/* Objetivos */}
           <div className="form-field">
-            <label className="form-label">Objetivos da Aula</label>
-            <textarea
+            <label className="form-label" htmlFor="conteudoministrado-objetivos">Objetivos da Aula</label>
+            <textarea id="conteudoministrado-objetivos"
               className="form-textarea"
               rows={3}
               value={form.objetivos}
@@ -429,8 +429,8 @@ export function ConteudoMinistradoPage() {
 
           {/* Recursos */}
           <div className="form-field">
-            <label className="form-label">Recursos Utilizados</label>
-            <input
+            <label className="form-label" htmlFor="conteudoministrado-recursos">Recursos Utilizados</label>
+            <input id="conteudoministrado-recursos"
               type="text"
               className="form-input"
               value={form.recursos}

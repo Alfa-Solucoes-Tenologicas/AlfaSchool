@@ -1,5 +1,5 @@
 import { useState, useEffect, useCallback } from "react";
-import { accessApi, comoLista, qs } from "../../services/accessCadastrosApi";
+import { accessApi, comoLista } from "../../services/accessCadastrosApi";
 import { Modal } from "../../components/Modal";
 import { Icon } from "../../components/Icon";
 import { BlocoEstado } from "../../components/access/EstadoLista";
@@ -142,8 +142,8 @@ export function PortalAutorizacoesPage() {
         <div className="card-body">
           <div className="filter-bar">
             <div className="form-field" style={{ flex: 1 }}>
-              <label className="form-label">Aluno</label>
-              <select className="form-select" value={alunoId} onChange={(e) => setAlunoId(e.target.value)}>
+              <label className="form-label" htmlFor="portalautorizacoes-aluno-id">Aluno</label>
+              <select id="portalautorizacoes-aluno-id" className="form-select" value={alunoId} onChange={(e) => setAlunoId(e.target.value)}>
                 {filhos.length === 0 && <option value="">Nenhum aluno vinculado</option>}
                 {filhos.map((f) => (
                   <option key={f.alunoId || f.id} value={f.alunoId || f.id}>
@@ -246,8 +246,8 @@ export function PortalAutorizacoesPage() {
         <div className="form-grid">
           <div className="form-grid-2">
             <div className="form-field">
-              <label className="form-label required">Nome completo</label>
-              <input
+              <label className="form-label required" htmlFor="portalautorizacoes-nome">Nome completo</label>
+              <input id="portalautorizacoes-nome"
                 className={`form-input ${erros.nome ? "error" : ""}`}
                 value={form.nome}
                 onChange={campo("nome")}
@@ -255,8 +255,8 @@ export function PortalAutorizacoesPage() {
               {erros.nome && <span className="form-error">{erros.nome}</span>}
             </div>
             <div className="form-field">
-              <label className="form-label required">CPF</label>
-              <input
+              <label className="form-label required" htmlFor="portalautorizacoes-cpf">CPF</label>
+              <input id="portalautorizacoes-cpf"
                 className={`form-input ${erros.cpf ? "error" : ""}`}
                 value={form.cpf}
                 onChange={campo("cpf")}
@@ -269,8 +269,8 @@ export function PortalAutorizacoesPage() {
 
           <div className="form-grid-2">
             <div className="form-field">
-              <label className="form-label required">Relação com o aluno</label>
-              <select
+              <label className="form-label required" htmlFor="portalautorizacoes-parentesco">Relação com o aluno</label>
+              <select id="portalautorizacoes-parentesco"
                 className={`form-select ${erros.parentesco ? "error" : ""}`}
                 value={form.parentesco}
                 onChange={campo("parentesco")}
@@ -285,8 +285,8 @@ export function PortalAutorizacoesPage() {
               {erros.parentesco && <span className="form-error">{erros.parentesco}</span>}
             </div>
             <div className="form-field">
-              <label className="form-label required">Telefone</label>
-              <input
+              <label className="form-label required" htmlFor="portalautorizacoes-telefone">Telefone</label>
+              <input id="portalautorizacoes-telefone"
                 className={`form-input ${erros.telefone ? "error" : ""}`}
                 value={form.telefone}
                 onChange={campo("telefone")}
@@ -307,8 +307,8 @@ export function PortalAutorizacoesPage() {
 
           <div className="form-grid-2">
             <div className="form-field">
-              <label className="form-label required">A partir de</label>
-              <input
+              <label className="form-label required" htmlFor="portalautorizacoes-vigencia-inicio">A partir de</label>
+              <input id="portalautorizacoes-vigencia-inicio"
                 className="form-input"
                 type="date"
                 value={form.vigenciaInicio}
@@ -316,8 +316,8 @@ export function PortalAutorizacoesPage() {
               />
             </div>
             <div className="form-field">
-              <label className={`form-label ${form.temporaria ? "required" : ""}`}>Até</label>
-              <input
+              <label className={`form-label ${form.temporaria ? "required" : ""}`} htmlFor="portalautorizacoes-vigencia-fim">Até</label>
+              <input id="portalautorizacoes-vigencia-fim"
                 className={`form-input ${erros.vigenciaFim ? "error" : ""}`}
                 type="date"
                 value={form.vigenciaFim}
@@ -341,18 +341,18 @@ export function PortalAutorizacoesPage() {
 
           <div className="form-grid-2">
             <div className="form-field">
-              <label className="form-label">Horário — de</label>
-              <input className="form-input" type="time" value={form.horaInicio} onChange={campo("horaInicio")} />
+              <label className="form-label" htmlFor="portalautorizacoes-hora-inicio">Horário — de</label>
+              <input id="portalautorizacoes-hora-inicio" className="form-input" type="time" value={form.horaInicio} onChange={campo("horaInicio")} />
             </div>
             <div className="form-field">
-              <label className="form-label">Horário — até</label>
-              <input className="form-input" type="time" value={form.horaFim} onChange={campo("horaFim")} />
+              <label className="form-label" htmlFor="portalautorizacoes-hora-fim">Horário — até</label>
+              <input id="portalautorizacoes-hora-fim" className="form-input" type="time" value={form.horaFim} onChange={campo("horaFim")} />
             </div>
           </div>
 
           <div className="form-field">
-            <label className="form-label">Alguma observação para a escola?</label>
-            <textarea className="form-textarea" rows={2} value={form.observacoes} onChange={campo("observacoes")} />
+            <label className="form-label" htmlFor="portalautorizacoes-observacoes">Alguma observação para a escola?</label>
+            <textarea id="portalautorizacoes-observacoes" className="form-textarea" rows={2} value={form.observacoes} onChange={campo("observacoes")} />
           </div>
         </div>
       </Modal>

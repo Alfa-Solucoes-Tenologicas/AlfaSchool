@@ -272,8 +272,8 @@ export function ZonasPage() {
         <Feedback tipo="erro" mensagem={erroForm} />
         <div className="form-grid">
           <div className="form-field">
-            <label className="form-label required">Unidade</label>
-            <select
+            <label className="form-label required" htmlFor="zonas-unit-id">Unidade</label>
+            <select id="zonas-unit-id"
               className={`form-select ${erros.unitId ? "error" : ""}`}
               value={form.unitId}
               onChange={campo("unitId")}
@@ -288,8 +288,8 @@ export function ZonasPage() {
             {erros.unitId && <span className="form-error">{erros.unitId}</span>}
           </div>
           <div className="form-field">
-            <label className="form-label required">Nome</label>
-            <input
+            <label className="form-label required" htmlFor="zonas-nome">Nome</label>
+            <input id="zonas-nome"
               className={`form-input ${erros.nome ? "error" : ""}`}
               value={form.nome}
               onChange={campo("nome")}
@@ -298,8 +298,8 @@ export function ZonasPage() {
             {erros.nome && <span className="form-error">{erros.nome}</span>}
           </div>
           <div className="form-field">
-            <label className="form-label">Descrição</label>
-            <textarea className="form-textarea" rows={3} value={form.descricao} onChange={campo("descricao")} />
+            <label className="form-label" htmlFor="zonas-descricao">Descrição</label>
+            <textarea id="zonas-descricao" className="form-textarea" rows={3} value={form.descricao} onChange={campo("descricao")} />
           </div>
         </div>
       </Modal>

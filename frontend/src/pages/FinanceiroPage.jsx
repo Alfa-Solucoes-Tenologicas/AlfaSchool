@@ -241,18 +241,18 @@ export function FinanceiroPage() {
         footer={<><button className="btn btn-secondary" onClick={() => setModalOpen(false)}>Cancelar</button>
           <button className="btn btn-brand" onClick={savePlano} disabled={saving}>{saving ? "Salvando..." : "Salvar"}</button></>}>
         <div className="form-grid">
-          <div className="form-field"><label className="form-label required">Nome</label>
-            <input className="form-input" value={planoForm.nome} onChange={e => setPlanoForm(p => ({ ...p, nome: e.target.value }))} placeholder="Ex: Mensalidade Regular" /></div>
+          <div className="form-field"><label className="form-label required" htmlFor="financeiro-nome">Nome</label>
+            <input id="financeiro-nome" className="form-input" value={planoForm.nome} onChange={e => setPlanoForm(p => ({ ...p, nome: e.target.value }))} placeholder="Ex: Mensalidade Regular" /></div>
           <div className="form-grid-2">
-            <div className="form-field"><label className="form-label required">Valor (R$)</label>
-              <input className="form-input" type="number" min="0" step="0.01" value={planoForm.valor} onChange={e => setPlanoForm(p => ({ ...p, valor: e.target.value }))} /></div>
-            <div className="form-field"><label className="form-label">Periodicidade</label>
-              <select className="form-select" value={planoForm.periodicidade} onChange={e => setPlanoForm(p => ({ ...p, periodicidade: e.target.value }))}>
+            <div className="form-field"><label className="form-label required" htmlFor="financeiro-valor-r">Valor (R$)</label>
+              <input id="financeiro-valor-r" className="form-input" type="number" min="0" step="0.01" value={planoForm.valor} onChange={e => setPlanoForm(p => ({ ...p, valor: e.target.value }))} /></div>
+            <div className="form-field"><label className="form-label" htmlFor="financeiro-periodicidade">Periodicidade</label>
+              <select id="financeiro-periodicidade" className="form-select" value={planoForm.periodicidade} onChange={e => setPlanoForm(p => ({ ...p, periodicidade: e.target.value }))}>
                 {PERIODICIDADE.map(x => <option key={x} value={x}>{x}</option>)}
               </select></div>
           </div>
-          <div className="form-field"><label className="form-label">Descrição</label>
-            <textarea className="form-textarea" value={planoForm.descricao} onChange={e => setPlanoForm(p => ({ ...p, descricao: e.target.value }))} rows={2} /></div>
+          <div className="form-field"><label className="form-label" htmlFor="financeiro-descri-o">Descrição</label>
+            <textarea id="financeiro-descri-o" className="form-textarea" value={planoForm.descricao} onChange={e => setPlanoForm(p => ({ ...p, descricao: e.target.value }))} rows={2} /></div>
           <label className="form-checkbox">
             <input type="checkbox" checked={planoForm.ativo} onChange={e => setPlanoForm(p => ({ ...p, ativo: e.target.checked }))} />
             <span>Plano ativo</span>
@@ -266,20 +266,20 @@ export function FinanceiroPage() {
         footer={<><button className="btn btn-secondary" onClick={() => setModalOpen(false)}>Cancelar</button>
           <button className="btn btn-brand" onClick={saveContrato} disabled={saving}>{saving ? "Salvando..." : "Salvar"}</button></>}>
         <div className="form-grid">
-          <div className="form-field"><label className="form-label required">Aluno</label>
-            <select className="form-select" value={contratoForm.alunoId} onChange={e => setContratoForm(p => ({ ...p, alunoId: e.target.value }))}>
+          <div className="form-field"><label className="form-label required" htmlFor="financeiro-aluno">Aluno</label>
+            <select id="financeiro-aluno" className="form-select" value={contratoForm.alunoId} onChange={e => setContratoForm(p => ({ ...p, alunoId: e.target.value }))}>
               <option value="">Selecione um aluno</option>
               {alunos.map(a => <option key={a.id} value={a.id}>{a.nome}</option>)}
             </select></div>
-          <div className="form-field"><label className="form-label required">Plano Financeiro</label>
-            <select className="form-select" value={contratoForm.planoId} onChange={e => setContratoForm(p => ({ ...p, planoId: e.target.value }))}>
+          <div className="form-field"><label className="form-label required" htmlFor="financeiro-plano-financeiro">Plano Financeiro</label>
+            <select id="financeiro-plano-financeiro" className="form-select" value={contratoForm.planoId} onChange={e => setContratoForm(p => ({ ...p, planoId: e.target.value }))}>
               <option value="">Selecione um plano</option>
               {planos.map(p => <option key={p.id} value={p.id}>{p.nome} — R$ {Number(p.valor).toFixed(2)}</option>)}
             </select></div>
-          <div className="form-field"><label className="form-label required">Data de Início</label>
-            <input className="form-input" type="date" value={contratoForm.dataInicio} onChange={e => setContratoForm(p => ({ ...p, dataInicio: e.target.value }))} /></div>
-          <div className="form-field"><label className="form-label">Observações</label>
-            <textarea className="form-textarea" value={contratoForm.obs} onChange={e => setContratoForm(p => ({ ...p, obs: e.target.value }))} rows={2} /></div>
+          <div className="form-field"><label className="form-label required" htmlFor="financeiro-data-de-in-cio">Data de Início</label>
+            <input id="financeiro-data-de-in-cio" className="form-input" type="date" value={contratoForm.dataInicio} onChange={e => setContratoForm(p => ({ ...p, dataInicio: e.target.value }))} /></div>
+          <div className="form-field"><label className="form-label" htmlFor="financeiro-observa-es">Observações</label>
+            <textarea id="financeiro-observa-es" className="form-textarea" value={contratoForm.obs} onChange={e => setContratoForm(p => ({ ...p, obs: e.target.value }))} rows={2} /></div>
         </div>
       </Modal>
 
@@ -288,8 +288,8 @@ export function FinanceiroPage() {
         footer={<><button className="btn btn-secondary" onClick={() => setPagamentoId(null)}>Cancelar</button>
           <button className="btn btn-brand" onClick={registrarPagamento}>Confirmar Pagamento</button></>}>
         <div className="form-field">
-          <label className="form-label">Data do Pagamento</label>
-          <input className="form-input" type="date" value={dataPagamento} onChange={e => setDataPagamento(e.target.value)} />
+          <label className="form-label" htmlFor="financeiro-data-pagamento">Data do Pagamento</label>
+          <input id="financeiro-data-pagamento" className="form-input" type="date" value={dataPagamento} onChange={e => setDataPagamento(e.target.value)} />
         </div>
       </Modal>
     </div>

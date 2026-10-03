@@ -46,7 +46,7 @@ export function DashboardPage() {
         setKpis(data?.schoolKpis || {});
         setStats(data?.stats || []);
         setActivity(data?.recentMatriculas || []);
-      } catch (err) {
+      } catch {
         // Fallback to mock data if API not available
         setKpis({
           totalAlunos: "—",

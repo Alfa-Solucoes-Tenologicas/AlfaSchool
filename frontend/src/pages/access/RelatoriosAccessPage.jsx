@@ -217,17 +217,17 @@ export function RelatoriosAccessPage() {
         <div className="card-body">
           <div className="filter-bar">
             <div className="form-field">
-              <label className="form-label">De</label>
-              <input className="form-input" type="date" value={inicio} onChange={(e) => setInicio(e.target.value)} />
+              <label className="form-label" htmlFor="relatoriosaccess-inicio">De</label>
+              <input id="relatoriosaccess-inicio" className="form-input" type="date" value={inicio} onChange={(e) => setInicio(e.target.value)} />
             </div>
             <div className="form-field">
-              <label className="form-label">Até</label>
-              <input className="form-input" type="date" value={fim} onChange={(e) => setFim(e.target.value)} />
+              <label className="form-label" htmlFor="relatoriosaccess-fim">Até</label>
+              <input id="relatoriosaccess-fim" className="form-input" type="date" value={fim} onChange={(e) => setFim(e.target.value)} />
             </div>
             {relatorio.filtros.includes("turma") && (
               <div className="form-field" style={{ flex: 1 }}>
-                <label className="form-label">Turma</label>
-                <select className="form-select" value={turmaId} onChange={(e) => setTurmaId(e.target.value)}>
+                <label className="form-label" htmlFor="relatoriosaccess-turma-id">Turma</label>
+                <select id="relatoriosaccess-turma-id" className="form-select" value={turmaId} onChange={(e) => setTurmaId(e.target.value)}>
                   <option value="">Todas</option>
                   {turmas.map((t) => (
                     <option key={t.id} value={t.id}>
@@ -239,8 +239,8 @@ export function RelatoriosAccessPage() {
             )}
             {relatorio.filtros.includes("aluno") && (
               <div className="form-field" style={{ flex: 1 }}>
-                <label className="form-label">Aluno</label>
-                <select className="form-select" value={alunoId} onChange={(e) => setAlunoId(e.target.value)}>
+                <label className="form-label" htmlFor="relatoriosaccess-aluno-id">Aluno</label>
+                <select id="relatoriosaccess-aluno-id" className="form-select" value={alunoId} onChange={(e) => setAlunoId(e.target.value)}>
                   <option value="">Todos</option>
                   {alunos.map((a) => (
                     <option key={a.id} value={a.id}>
@@ -252,8 +252,8 @@ export function RelatoriosAccessPage() {
             )}
             {relatorio.filtros.includes("portaria") && (
               <div className="form-field" style={{ flex: 1 }}>
-                <label className="form-label">Portaria</label>
-                <select className="form-select" value={portariaId} onChange={(e) => setPortariaId(e.target.value)}>
+                <label className="form-label" htmlFor="relatoriosaccess-portaria-id">Portaria</label>
+                <select id="relatoriosaccess-portaria-id" className="form-select" value={portariaId} onChange={(e) => setPortariaId(e.target.value)}>
                   <option value="">Todas</option>
                   {portarias.map((p) => (
                     <option key={p.id} value={p.id}>

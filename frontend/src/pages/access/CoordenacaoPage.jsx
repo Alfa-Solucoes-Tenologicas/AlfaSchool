@@ -731,8 +731,8 @@ function ModalMotivo({ alvo, texto, onTexto, salvando, onFechar, onConfirmar }) 
             </span>
           </div>
           <div className="form-field">
-            <label className="form-label required">Motivo</label>
-            <textarea
+            <label className="form-label required" htmlFor="coordenacao-texto">Motivo</label>
+            <textarea id="coordenacao-texto"
               className="form-textarea"
               value={texto}
               onChange={(e) => onTexto(e.target.value)}
@@ -903,8 +903,8 @@ function ModalRetiradaManual({ aberto, onFechar, onRegistrada }) {
         </div>
 
         <div className="form-field">
-          <label className="form-label required">Quem está retirando</label>
-          <input
+          <label className="form-label required" htmlFor="coordenacao-retirante-nome">Quem está retirando</label>
+          <input id="coordenacao-retirante-nome"
             className="form-input"
             value={form.retiranteNome}
             onChange={(e) => setForm({ ...form, retiranteNome: e.target.value })}
@@ -913,8 +913,8 @@ function ModalRetiradaManual({ aberto, onFechar, onRegistrada }) {
         </div>
 
         <div className="form-field">
-          <label className="form-label required">Motivo</label>
-          <textarea
+          <label className="form-label required" htmlFor="coordenacao-motivo">Motivo</label>
+          <textarea id="coordenacao-motivo"
             className="form-textarea"
             value={form.motivo}
             onChange={(e) => setForm({ ...form, motivo: e.target.value })}

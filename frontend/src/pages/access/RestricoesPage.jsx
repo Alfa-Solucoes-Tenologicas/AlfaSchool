@@ -394,8 +394,8 @@ export function RestricoesPage() {
         <Feedback tipo="erro" mensagem={erroForm} />
         <div className="form-grid">
           <div className="form-field">
-            <label className="form-label required">Aluno protegido</label>
-            <select
+            <label className="form-label required" htmlFor="restricoes-aluno-id">Aluno protegido</label>
+            <select id="restricoes-aluno-id"
               className={`form-select ${erros.alunoId ? "error" : ""}`}
               value={form.alunoId}
               onChange={campo("alunoId")}
@@ -412,8 +412,8 @@ export function RestricoesPage() {
 
           <div className="form-grid-2">
             <div className="form-field">
-              <label className="form-label required">Pessoa impedida</label>
-              <input
+              <label className="form-label required" htmlFor="restricoes-pessoa-nome">Pessoa impedida</label>
+              <input id="restricoes-pessoa-nome"
                 className={`form-input ${erros.pessoaNome ? "error" : ""}`}
                 value={form.pessoaNome}
                 onChange={campo("pessoaNome")}
@@ -422,16 +422,16 @@ export function RestricoesPage() {
               {erros.pessoaNome && <span className="form-error">{erros.pessoaNome}</span>}
             </div>
             <div className="form-field">
-              <label className="form-label">CPF da pessoa impedida</label>
-              <input className="form-input" value={form.pessoaCpf} onChange={campo("pessoaCpf")} inputMode="numeric" />
+              <label className="form-label" htmlFor="restricoes-pessoa-cpf">CPF da pessoa impedida</label>
+              <input id="restricoes-pessoa-cpf" className="form-input" value={form.pessoaCpf} onChange={campo("pessoaCpf")} inputMode="numeric" />
               <span className="form-hint">Ajuda a portaria a não confundir homônimos.</span>
             </div>
           </div>
 
           <div className="form-grid-2">
             <div className="form-field">
-              <label className="form-label required">Número do processo</label>
-              <input
+              <label className="form-label required" htmlFor="restricoes-numero-processo">Número do processo</label>
+              <input id="restricoes-numero-processo"
                 className={`form-input ${erros.numeroProcesso ? "error" : ""}`}
                 value={form.numeroProcesso}
                 onChange={campo("numeroProcesso")}
@@ -439,8 +439,8 @@ export function RestricoesPage() {
               {erros.numeroProcesso && <span className="form-error">{erros.numeroProcesso}</span>}
             </div>
             <div className="form-field">
-              <label className="form-label required">Órgão emissor</label>
-              <input
+              <label className="form-label required" htmlFor="restricoes-orgao-emissor">Órgão emissor</label>
+              <input id="restricoes-orgao-emissor"
                 className={`form-input ${erros.orgaoEmissor ? "error" : ""}`}
                 value={form.orgaoEmissor}
                 onChange={campo("orgaoEmissor")}
@@ -452,8 +452,8 @@ export function RestricoesPage() {
 
           <div className="form-grid-2">
             <div className="form-field">
-              <label className="form-label required">Início da vigência</label>
-              <input
+              <label className="form-label required" htmlFor="restricoes-data-inicio">Início da vigência</label>
+              <input id="restricoes-data-inicio"
                 className={`form-input ${erros.dataInicio ? "error" : ""}`}
                 type="date"
                 value={form.dataInicio}
@@ -462,8 +462,8 @@ export function RestricoesPage() {
               {erros.dataInicio && <span className="form-error">{erros.dataInicio}</span>}
             </div>
             <div className="form-field">
-              <label className="form-label">Fim da vigência</label>
-              <input
+              <label className="form-label" htmlFor="restricoes-data-fim">Fim da vigência</label>
+              <input id="restricoes-data-fim"
                 className={`form-input ${erros.dataFim ? "error" : ""}`}
                 type="date"
                 value={form.dataFim}
@@ -478,8 +478,8 @@ export function RestricoesPage() {
           </div>
 
           <div className="form-field">
-            <label className="form-label">Documento (URL do arquivo)</label>
-            <input
+            <label className="form-label" htmlFor="restricoes-documento-url">Documento (URL do arquivo)</label>
+            <input id="restricoes-documento-url"
               className="form-input"
               value={form.documentoUrl}
               onChange={campo("documentoUrl")}
@@ -492,8 +492,8 @@ export function RestricoesPage() {
           </div>
 
           <div className="form-field">
-            <label className="form-label">Observações internas</label>
-            <textarea className="form-textarea" rows={3} value={form.observacoes} onChange={campo("observacoes")} />
+            <label className="form-label" htmlFor="restricoes-observacoes">Observações internas</label>
+            <textarea id="restricoes-observacoes" className="form-textarea" rows={3} value={form.observacoes} onChange={campo("observacoes")} />
           </div>
 
           <label className="form-checkbox">

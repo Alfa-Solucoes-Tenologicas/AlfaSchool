@@ -270,8 +270,8 @@ export function PermanenciaPage() {
         <div className="card-body">
           <div className="filter-bar">
             <div className="form-field" style={{ flex: 1 }}>
-              <label className="form-label required">Aluno</label>
-              <select
+              <label className="form-label required" htmlFor="permanencia-aluno-id">Aluno</label>
+              <select id="permanencia-aluno-id"
                 className={`form-select ${erroFiltro && !alunoId ? "error" : ""}`}
                 value={alunoId}
                 onChange={(e) => {
@@ -288,12 +288,12 @@ export function PermanenciaPage() {
               </select>
             </div>
             <div className="form-field">
-              <label className="form-label">De</label>
-              <input className="form-input" type="date" value={inicio} onChange={(e) => setInicio(e.target.value)} />
+              <label className="form-label" htmlFor="permanencia-inicio">De</label>
+              <input id="permanencia-inicio" className="form-input" type="date" value={inicio} onChange={(e) => setInicio(e.target.value)} />
             </div>
             <div className="form-field">
-              <label className="form-label">Até</label>
-              <input className="form-input" type="date" value={fim} onChange={(e) => setFim(e.target.value)} />
+              <label className="form-label" htmlFor="permanencia-fim">Até</label>
+              <input id="permanencia-fim" className="form-input" type="date" value={fim} onChange={(e) => setFim(e.target.value)} />
             </div>
             <div className="form-field">
               <label className="form-label">&nbsp;</label>
@@ -455,8 +455,8 @@ export function PermanenciaPage() {
             )}
             <div className="form-grid-2">
               <div className="form-field">
-                <label className="form-label required">Entrada</label>
-                <input
+                <label className="form-label required" htmlFor="permanencia-entrada">Entrada</label>
+                <input id="permanencia-entrada"
                   className={`form-input ${errosAjuste.entrada ? "error" : ""}`}
                   type="time"
                   value={formAjuste.entrada}
@@ -468,8 +468,8 @@ export function PermanenciaPage() {
                 {errosAjuste.entrada && <span className="form-error">{errosAjuste.entrada}</span>}
               </div>
               <div className="form-field">
-                <label className="form-label required">Saída</label>
-                <input
+                <label className="form-label required" htmlFor="permanencia-sa-da">Saída</label>
+                <input id="permanencia-sa-da"
                   className={`form-input ${errosAjuste.saida ? "error" : ""}`}
                   type="time"
                   value={formAjuste.saida}
@@ -488,8 +488,8 @@ export function PermanenciaPage() {
               </div>
             </div>
             <div className="form-field">
-              <label className="form-label required">Motivo do ajuste</label>
-              <textarea
+              <label className="form-label required" htmlFor="permanencia-motivo-do-ajuste">Motivo do ajuste</label>
+              <textarea id="permanencia-motivo-do-ajuste"
                 className={`form-textarea ${errosAjuste.motivo ? "error" : ""}`}
                 rows={3}
                 value={formAjuste.motivo}

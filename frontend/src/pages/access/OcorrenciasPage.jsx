@@ -377,8 +377,8 @@ export function OcorrenciasPage() {
         <div className="form-grid">
           <div className="form-grid-2">
             <div className="form-field">
-              <label className="form-label required">Tipo</label>
-              <select
+              <label className="form-label required" htmlFor="ocorrencias-tipo">Tipo</label>
+              <select id="ocorrencias-tipo"
                 className="form-select"
                 value={form.tipo}
                 onChange={(e) => setForm((p) => ({ ...p, tipo: e.target.value }))}
@@ -391,8 +391,8 @@ export function OcorrenciasPage() {
               </select>
             </div>
             <div className="form-field">
-              <label className="form-label required">Gravidade</label>
-              <select
+              <label className="form-label required" htmlFor="ocorrencias-gravidade">Gravidade</label>
+              <select id="ocorrencias-gravidade"
                 className="form-select"
                 value={form.gravidade}
                 onChange={(e) => setForm((p) => ({ ...p, gravidade: e.target.value }))}
@@ -408,8 +408,8 @@ export function OcorrenciasPage() {
 
           <div className="form-grid-2">
             <div className="form-field">
-              <label className="form-label">Aluno envolvido</label>
-              <select
+              <label className="form-label" htmlFor="ocorrencias-aluno-id">Aluno envolvido</label>
+              <select id="ocorrencias-aluno-id"
                 className="form-select"
                 value={form.alunoId}
                 onChange={(e) => setForm((p) => ({ ...p, alunoId: e.target.value }))}
@@ -423,8 +423,8 @@ export function OcorrenciasPage() {
               </select>
             </div>
             <div className="form-field">
-              <label className="form-label required">Quando aconteceu</label>
-              <input
+              <label className="form-label required" htmlFor="ocorrencias-data-hora">Quando aconteceu</label>
+              <input id="ocorrencias-data-hora"
                 className={`form-input ${erros.dataHora ? "error" : ""}`}
                 type="datetime-local"
                 value={form.dataHora}
@@ -438,8 +438,8 @@ export function OcorrenciasPage() {
           </div>
 
           <div className="form-field">
-            <label className="form-label required">Descrição</label>
-            <textarea
+            <label className="form-label required" htmlFor="ocorrencias-descricao">Descrição</label>
+            <textarea id="ocorrencias-descricao"
               className={`form-textarea ${erros.descricao ? "error" : ""}`}
               rows={4}
               value={form.descricao}
@@ -489,8 +489,8 @@ export function OcorrenciasPage() {
             <Feedback tipo="erro" mensagem={erroTrativa} />
             <div className="form-grid">
               <div className="form-field">
-                <label className="form-label required">O que foi feito</label>
-                <textarea
+                <label className="form-label required" htmlFor="ocorrencias-o-que-foi-feito">O que foi feito</label>
+                <textarea id="ocorrencias-o-que-foi-feito"
                   className={`form-textarea ${errosTrativa.tratativa ? "error" : ""}`}
                   rows={4}
                   value={formTrativa.tratativa}
@@ -507,8 +507,8 @@ export function OcorrenciasPage() {
                 )}
               </div>
               <div className="form-field">
-                <label className="form-label required">Situação após o tratamento</label>
-                <select
+                <label className="form-label required" htmlFor="ocorrencias-situa-o-ap-s-o-tratamento">Situação após o tratamento</label>
+                <select id="ocorrencias-situa-o-ap-s-o-tratamento"
                   className="form-select"
                   value={formTrativa.status}
                   onChange={(e) => setFormTrativa((p) => ({ ...p, status: e.target.value }))}

@@ -95,22 +95,22 @@ export function NotasPage() {
         <div className="card-body">
           <div className="filter-bar">
             <div className="form-field" style={{ flex: 1 }}>
-              <label className="form-label">Turma</label>
-              <select className="form-select" value={turmaId} onChange={e => { setTurmaId(e.target.value); setAvaliacaoId(""); }}>
+              <label className="form-label" htmlFor="notas-turma-id">Turma</label>
+              <select id="notas-turma-id" className="form-select" value={turmaId} onChange={e => { setTurmaId(e.target.value); setAvaliacaoId(""); }}>
                 <option value="">Selecione</option>
                 {turmas.map(t => <option key={t.id} value={t.id}>{t.nome}</option>)}
               </select>
             </div>
             <div className="form-field" style={{ flex: 1 }}>
-              <label className="form-label">Disciplina</label>
-              <select className="form-select" value={disciplinaId} onChange={e => setDisciplinaId(e.target.value)}>
+              <label className="form-label" htmlFor="notas-disciplina-id">Disciplina</label>
+              <select id="notas-disciplina-id" className="form-select" value={disciplinaId} onChange={e => setDisciplinaId(e.target.value)}>
                 <option value="">Selecione</option>
                 {disciplinas.map(d => <option key={d.id} value={d.id}>{d.nome}</option>)}
               </select>
             </div>
             <div className="form-field" style={{ flex: 1 }}>
-              <label className="form-label">Avaliação</label>
-              <select className="form-select" value={avaliacaoId} onChange={e => setAvaliacaoId(e.target.value)}>
+              <label className="form-label" htmlFor="notas-avaliacao-id">Avaliação</label>
+              <select id="notas-avaliacao-id" className="form-select" value={avaliacaoId} onChange={e => setAvaliacaoId(e.target.value)}>
                 <option value="">Selecione</option>
                 {avaliacoes.map(a => <option key={a.id} value={a.id}>{a.nome} (peso {a.peso})</option>)}
               </select>
@@ -126,22 +126,22 @@ export function NotasPage() {
             <div style={{ marginTop: "1rem", padding: "1rem", background: "var(--color-bg-secondary)", borderRadius: "0.5rem" }}>
               <div className="filter-bar">
                 <div className="form-field" style={{ flex: 2 }}>
-                  <label className="form-label required">Nome da Avaliação</label>
-                  <input className="form-input" value={newAval.nome} onChange={e => setNewAval(p => ({ ...p, nome: e.target.value }))} placeholder="Ex: Prova 1" />
+                  <label className="form-label required" htmlFor="notas-nome-da-avalia-o">Nome da Avaliação</label>
+                  <input id="notas-nome-da-avalia-o" className="form-input" value={newAval.nome} onChange={e => setNewAval(p => ({ ...p, nome: e.target.value }))} placeholder="Ex: Prova 1" />
                 </div>
                 <div className="form-field">
-                  <label className="form-label">Tipo</label>
-                  <select className="form-select" value={newAval.tipo} onChange={e => setNewAval(p => ({ ...p, tipo: e.target.value }))}>
+                  <label className="form-label" htmlFor="notas-tipo">Tipo</label>
+                  <select id="notas-tipo" className="form-select" value={newAval.tipo} onChange={e => setNewAval(p => ({ ...p, tipo: e.target.value }))}>
                     {["prova", "trabalho", "seminário", "projeto"].map(t => <option key={t} value={t}>{t}</option>)}
                   </select>
                 </div>
                 <div className="form-field">
-                  <label className="form-label">Peso</label>
-                  <input className="form-input" type="number" min="0.1" step="0.1" value={newAval.peso} onChange={e => setNewAval(p => ({ ...p, peso: e.target.value }))} />
+                  <label className="form-label" htmlFor="notas-peso">Peso</label>
+                  <input id="notas-peso" className="form-input" type="number" min="0.1" step="0.1" value={newAval.peso} onChange={e => setNewAval(p => ({ ...p, peso: e.target.value }))} />
                 </div>
                 <div className="form-field">
-                  <label className="form-label">Data</label>
-                  <input className="form-input" type="date" value={newAval.dataAvaliacao} onChange={e => setNewAval(p => ({ ...p, dataAvaliacao: e.target.value }))} />
+                  <label className="form-label" htmlFor="notas-data">Data</label>
+                  <input id="notas-data" className="form-input" type="date" value={newAval.dataAvaliacao} onChange={e => setNewAval(p => ({ ...p, dataAvaliacao: e.target.value }))} />
                 </div>
                 <button className="btn btn-brand" style={{ alignSelf: "flex-end" }} onClick={criarAvaliacao}>Criar</button>
               </div>

@@ -390,8 +390,8 @@ export function TurmaSalasPage() {
         <div className="form-grid">
           <div className="form-grid-2">
             <div className="form-field">
-              <label className="form-label required">Turma</label>
-              <select
+              <label className="form-label required" htmlFor="turmasalas-turma-id">Turma</label>
+              <select id="turmasalas-turma-id"
                 className={`form-select ${erros.turmaId ? "error" : ""}`}
                 value={form.turmaId}
                 onChange={(e) => {
@@ -409,8 +409,8 @@ export function TurmaSalasPage() {
               {erros.turmaId && <span className="form-error">{erros.turmaId}</span>}
             </div>
             <div className="form-field">
-              <label className="form-label required">Sala</label>
-              <select
+              <label className="form-label required" htmlFor="turmasalas-sala-id">Sala</label>
+              <select id="turmasalas-sala-id"
                 className={`form-select ${erros.salaId ? "error" : ""}`}
                 value={form.salaId}
                 onChange={(e) => {
@@ -460,8 +460,8 @@ export function TurmaSalasPage() {
 
           <div className="form-grid-2">
             <div className="form-field">
-              <label className="form-label required">Vigência — início</label>
-              <input
+              <label className="form-label required" htmlFor="turmasalas-vigencia-inicio">Vigência — início</label>
+              <input id="turmasalas-vigencia-inicio"
                 className={`form-input ${erros.vigenciaInicio ? "error" : ""}`}
                 type="date"
                 value={form.vigenciaInicio}
@@ -473,8 +473,8 @@ export function TurmaSalasPage() {
               {erros.vigenciaInicio && <span className="form-error">{erros.vigenciaInicio}</span>}
             </div>
             <div className="form-field">
-              <label className="form-label">Vigência — fim</label>
-              <input
+              <label className="form-label" htmlFor="turmasalas-vigencia-fim">Vigência — fim</label>
+              <input id="turmasalas-vigencia-fim"
                 className={`form-input ${erros.vigenciaFim ? "error" : ""}`}
                 type="date"
                 value={form.vigenciaFim}
@@ -493,8 +493,8 @@ export function TurmaSalasPage() {
 
           <div className="form-grid-2">
             <div className="form-field">
-              <label className="form-label required">Entrada na sala</label>
-              <input
+              <label className="form-label required" htmlFor="turmasalas-hora-inicio">Entrada na sala</label>
+              <input id="turmasalas-hora-inicio"
                 className={`form-input ${erros.horaInicio ? "error" : ""}`}
                 type="time"
                 value={form.horaInicio}
@@ -506,8 +506,8 @@ export function TurmaSalasPage() {
               {erros.horaInicio && <span className="form-error">{erros.horaInicio}</span>}
             </div>
             <div className="form-field">
-              <label className="form-label required">Saída da sala</label>
-              <input
+              <label className="form-label required" htmlFor="turmasalas-hora-fim">Saída da sala</label>
+              <input id="turmasalas-hora-fim"
                 className={`form-input ${erros.horaFim ? "error" : ""}`}
                 type="time"
                 value={form.horaFim}

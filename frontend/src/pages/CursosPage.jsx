@@ -239,17 +239,17 @@ export function CursosPage() {
       >
         <div className="form-grid">
           <div className="form-field">
-            <label className="form-label required">Nome do Curso</label>
-            <input className="form-input" value={form.nome} onChange={f("nome")} placeholder="Ex: Ensino Médio Regular" />
+            <label className="form-label required" htmlFor="cursos-nome">Nome do Curso</label>
+            <input id="cursos-nome" className="form-input" value={form.nome} onChange={f("nome")} placeholder="Ex: Ensino Médio Regular" />
           </div>
           <div className="form-grid-2">
             <div className="form-field">
-              <label className="form-label">Código</label>
-              <input className="form-input" value={form.codigo} onChange={f("codigo")} placeholder="Ex: EMR-01" />
+              <label className="form-label" htmlFor="cursos-codigo">Código</label>
+              <input id="cursos-codigo" className="form-input" value={form.codigo} onChange={f("codigo")} placeholder="Ex: EMR-01" />
             </div>
             <div className="form-field">
-              <label className="form-label">Tipo</label>
-              <select className="form-select" value={form.tipo} onChange={f("tipo")}>
+              <label className="form-label" htmlFor="cursos-tipo">Tipo</label>
+              <select id="cursos-tipo" className="form-select" value={form.tipo} onChange={f("tipo")}>
                 <option value="">Selecione...</option>
                 {TIPOS.map((t) => <option key={t} value={t}>{t}</option>)}
               </select>
@@ -257,57 +257,57 @@ export function CursosPage() {
           </div>
           <div className="form-grid-2">
             <div className="form-field">
-              <label className="form-label">Modalidade</label>
-              <select className="form-select" value={form.modalidade} onChange={f("modalidade")}>
+              <label className="form-label" htmlFor="cursos-modalidade">Modalidade</label>
+              <select id="cursos-modalidade" className="form-select" value={form.modalidade} onChange={f("modalidade")}>
                 {MODALIDADES.map((m) => <option key={m} value={m}>{m}</option>)}
               </select>
             </div>
             <div className="form-field">
-              <label className="form-label">Nível</label>
-              <select className="form-select" value={form.nivel} onChange={f("nivel")}>
+              <label className="form-label" htmlFor="cursos-nivel">Nível</label>
+              <select id="cursos-nivel" className="form-select" value={form.nivel} onChange={f("nivel")}>
                 {NIVEIS.map((n) => <option key={n} value={n}>{n}</option>)}
               </select>
             </div>
           </div>
           <div className="form-grid-2">
             <div className="form-field">
-              <label className="form-label">Carga Horária (h)</label>
-              <input className="form-input" type="number" min="1" value={form.cargaHoraria} onChange={f("cargaHoraria")} placeholder="800" />
+              <label className="form-label" htmlFor="cursos-carga-horaria">Carga Horária (h)</label>
+              <input id="cursos-carga-horaria" className="form-input" type="number" min="1" value={form.cargaHoraria} onChange={f("cargaHoraria")} placeholder="800" />
             </div>
             <div className="form-field">
-              <label className="form-label">Duração (meses)</label>
-              <input className="form-input" type="number" min="1" value={form.duracaoMeses} onChange={f("duracaoMeses")} placeholder="12" />
-            </div>
-          </div>
-          <div className="form-grid-2">
-            <div className="form-field">
-              <label className="form-label">Idade Mínima</label>
-              <input className="form-input" type="number" min="0" value={form.idadeMinima} onChange={f("idadeMinima")} placeholder="14" />
-            </div>
-            <div className="form-field">
-              <label className="form-label">Idade Máxima</label>
-              <input className="form-input" type="number" min="0" value={form.idadeMaxima} onChange={f("idadeMaxima")} placeholder="18" />
+              <label className="form-label" htmlFor="cursos-duracao-meses">Duração (meses)</label>
+              <input id="cursos-duracao-meses" className="form-input" type="number" min="1" value={form.duracaoMeses} onChange={f("duracaoMeses")} placeholder="12" />
             </div>
           </div>
           <div className="form-grid-2">
             <div className="form-field">
-              <label className="form-label">Valor Base (R$)</label>
-              <input className="form-input" type="number" min="0" step="0.01" value={form.precoBase} onChange={f("precoBase")} placeholder="0.00" />
+              <label className="form-label" htmlFor="cursos-idade-minima">Idade Mínima</label>
+              <input id="cursos-idade-minima" className="form-input" type="number" min="0" value={form.idadeMinima} onChange={f("idadeMinima")} placeholder="14" />
             </div>
             <div className="form-field">
-              <label className="form-label">Nota Mínima de Aprovação</label>
-              <input className="form-input" type="number" min="0" max="10" step="0.1" value={form.notaMinimaAprovacao} onChange={f("notaMinimaAprovacao")} placeholder="5.0" />
+              <label className="form-label" htmlFor="cursos-idade-maxima">Idade Máxima</label>
+              <input id="cursos-idade-maxima" className="form-input" type="number" min="0" value={form.idadeMaxima} onChange={f("idadeMaxima")} placeholder="18" />
             </div>
           </div>
           <div className="form-grid-2">
             <div className="form-field">
-              <label className="form-label">Frequência Mínima (%)</label>
-              <input className="form-input" type="number" min="0" max="100" step="0.1" value={form.frequenciaMinimaAprovacao} onChange={f("frequenciaMinimaAprovacao")} placeholder="75.0" />
+              <label className="form-label" htmlFor="cursos-preco-base">Valor Base (R$)</label>
+              <input id="cursos-preco-base" className="form-input" type="number" min="0" step="0.01" value={form.precoBase} onChange={f("precoBase")} placeholder="0.00" />
+            </div>
+            <div className="form-field">
+              <label className="form-label" htmlFor="cursos-nota-minima-aprovacao">Nota Mínima de Aprovação</label>
+              <input id="cursos-nota-minima-aprovacao" className="form-input" type="number" min="0" max="10" step="0.1" value={form.notaMinimaAprovacao} onChange={f("notaMinimaAprovacao")} placeholder="5.0" />
+            </div>
+          </div>
+          <div className="form-grid-2">
+            <div className="form-field">
+              <label className="form-label" htmlFor="cursos-frequencia-minima-aprovacao">Frequência Mínima (%)</label>
+              <input id="cursos-frequencia-minima-aprovacao" className="form-input" type="number" min="0" max="100" step="0.1" value={form.frequenciaMinimaAprovacao} onChange={f("frequenciaMinimaAprovacao")} placeholder="75.0" />
             </div>
           </div>
           <div className="form-field">
-            <label className="form-label">Descrição</label>
-            <textarea className="form-textarea" value={form.descricao} onChange={f("descricao")} rows={3} />
+            <label className="form-label" htmlFor="cursos-descricao">Descrição</label>
+            <textarea id="cursos-descricao" className="form-textarea" value={form.descricao} onChange={f("descricao")} rows={3} />
           </div>
           <label className="form-checkbox">
             <input type="checkbox" checked={form.ativo} onChange={f("ativo")} />

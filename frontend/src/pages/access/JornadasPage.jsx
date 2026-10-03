@@ -390,8 +390,8 @@ export function JornadasPage() {
         <Feedback tipo="erro" mensagem={erroForm} />
         <div className="form-grid">
           <div className="form-field">
-            <label className="form-label required">Nome</label>
-            <input
+            <label className="form-label required" htmlFor="jornadas-nome">Nome</label>
+            <input id="jornadas-nome"
               className={`form-input ${erros.nome ? "error" : ""}`}
               value={form.nome}
               onChange={(e) => {
@@ -404,8 +404,8 @@ export function JornadasPage() {
           </div>
 
           <div className="form-field">
-            <label className="form-label">Descrição</label>
-            <input
+            <label className="form-label" htmlFor="jornadas-descricao">Descrição</label>
+            <input id="jornadas-descricao"
               className="form-input"
               value={form.descricao}
               onChange={(e) => setForm((p) => ({ ...p, descricao: e.target.value }))}
@@ -415,8 +415,8 @@ export function JornadasPage() {
 
           <div className="form-grid-3">
             <div className="form-field">
-              <label className="form-label required">Tolerância de entrada (min)</label>
-              <input
+              <label className="form-label required" htmlFor="jornadas-tolerancia-entrada-min">Tolerância de entrada (min)</label>
+              <input id="jornadas-tolerancia-entrada-min"
                 className={`form-input ${erros.toleranciaEntradaMin ? "error" : ""}`}
                 type="number"
                 min="0"
@@ -429,8 +429,8 @@ export function JornadasPage() {
               {erros.toleranciaEntradaMin && <span className="form-error">{erros.toleranciaEntradaMin}</span>}
             </div>
             <div className="form-field">
-              <label className="form-label required">Tolerância de saída (min)</label>
-              <input
+              <label className="form-label required" htmlFor="jornadas-tolerancia-saida-min">Tolerância de saída (min)</label>
+              <input id="jornadas-tolerancia-saida-min"
                 className={`form-input ${erros.toleranciaSaidaMin ? "error" : ""}`}
                 type="number"
                 min="0"
@@ -443,8 +443,8 @@ export function JornadasPage() {
               {erros.toleranciaSaidaMin && <span className="form-error">{erros.toleranciaSaidaMin}</span>}
             </div>
             <div className="form-field">
-              <label className="form-label required">Regra de excedente</label>
-              <select
+              <label className="form-label required" htmlFor="jornadas-regra-excedente">Regra de excedente</label>
+              <select id="jornadas-regra-excedente"
                 className="form-select"
                 value={form.regraExcedente}
                 onChange={(e) => setForm((p) => ({ ...p, regraExcedente: e.target.value }))}

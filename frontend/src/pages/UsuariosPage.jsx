@@ -283,16 +283,16 @@ export function UsuariosPage() {
       >
         <div className="form-grid">
           <div className="form-field">
-            <label className="form-label required">Nome</label>
-            <input className="form-input" value={form.nome} onChange={f("nome")} placeholder="Nome completo" />
+            <label className="form-label required" htmlFor="usuarios-nome">Nome</label>
+            <input id="usuarios-nome" className="form-input" value={form.nome} onChange={f("nome")} placeholder="Nome completo" />
           </div>
           <div className="form-field">
-            <label className="form-label required">E-mail</label>
-            <input className="form-input" type="email" value={form.email} onChange={f("email")} placeholder="usuario@escola.com" />
+            <label className="form-label required" htmlFor="usuarios-email">E-mail</label>
+            <input id="usuarios-email" className="form-input" type="email" value={form.email} onChange={f("email")} placeholder="usuario@escola.com" />
           </div>
           <div className="form-field">
-            <label className="form-label">{editItem ? "Nova Senha (deixe vazio para manter)" : "Senha"}</label>
-            <input className="form-input" type="password" value={form.senha} onChange={f("senha")}
+            <label className="form-label" htmlFor="usuarios-senha">{editItem ? "Nova Senha (deixe vazio para manter)" : "Senha"}</label>
+            <input id="usuarios-senha" className="form-input" type="password" value={form.senha} onChange={f("senha")}
               placeholder={editItem ? "Nova senha (opcional)" : "Senha do usuário"} />
           </div>
           <div className="form-field">

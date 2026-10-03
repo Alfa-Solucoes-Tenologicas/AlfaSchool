@@ -316,8 +316,8 @@ export function PortariasPage() {
         <Feedback tipo="erro" mensagem={erroForm} />
         <div className="form-grid">
           <div className="form-field">
-            <label className="form-label required">Unidade</label>
-            <select
+            <label className="form-label required" htmlFor="portarias-unit-id">Unidade</label>
+            <select id="portarias-unit-id"
               className={`form-select ${erros.unitId ? "error" : ""}`}
               value={form.unitId}
               onChange={campo("unitId")}
@@ -334,8 +334,8 @@ export function PortariasPage() {
 
           <div className="form-grid-2">
             <div className="form-field">
-              <label className="form-label required">Nome</label>
-              <input
+              <label className="form-label required" htmlFor="portarias-nome">Nome</label>
+              <input id="portarias-nome"
                 className={`form-input ${erros.nome ? "error" : ""}`}
                 value={form.nome}
                 onChange={campo("nome")}
@@ -344,8 +344,8 @@ export function PortariasPage() {
               {erros.nome && <span className="form-error">{erros.nome}</span>}
             </div>
             <div className="form-field">
-              <label className="form-label required">Tipo</label>
-              <select className={`form-select ${erros.tipo ? "error" : ""}`} value={form.tipo} onChange={campo("tipo")}>
+              <label className="form-label required" htmlFor="portarias-tipo">Tipo</label>
+              <select id="portarias-tipo" className={`form-select ${erros.tipo ? "error" : ""}`} value={form.tipo} onChange={campo("tipo")}>
                 {TIPOS.map((t) => (
                   <option key={t.valor} value={t.valor}>
                     {t.label}
@@ -357,8 +357,8 @@ export function PortariasPage() {
           </div>
 
           <div className="form-field">
-            <label className="form-label">Descrição</label>
-            <textarea
+            <label className="form-label" htmlFor="portarias-descricao">Descrição</label>
+            <textarea id="portarias-descricao"
               className="form-textarea"
               rows={3}
               value={form.descricao}

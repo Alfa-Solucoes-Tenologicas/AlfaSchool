@@ -436,8 +436,8 @@ export function EquipamentosAccessPage() {
         <div className="form-grid">
           <div className="form-grid-2">
             <div className="form-field">
-              <label className="form-label required">Nome</label>
-              <input
+              <label className="form-label required" htmlFor="equipamentosaccess-nome">Nome</label>
+              <input id="equipamentosaccess-nome"
                 className={`form-input ${erros.nome ? "error" : ""}`}
                 value={form.nome}
                 onChange={campo("nome")}
@@ -446,8 +446,8 @@ export function EquipamentosAccessPage() {
               {erros.nome && <span className="form-error">{erros.nome}</span>}
             </div>
             <div className="form-field">
-              <label className="form-label required">Portaria</label>
-              <select
+              <label className="form-label required" htmlFor="equipamentosaccess-portaria-id">Portaria</label>
+              <select id="equipamentosaccess-portaria-id"
                 className={`form-select ${erros.portariaId ? "error" : ""}`}
                 value={form.portariaId}
                 onChange={campo("portariaId")}
@@ -465,8 +465,8 @@ export function EquipamentosAccessPage() {
 
           <div className="form-grid-3">
             <div className="form-field">
-              <label className="form-label required">Função</label>
-              <select className="form-select" value={form.funcao} onChange={campo("funcao")}>
+              <label className="form-label required" htmlFor="equipamentosaccess-funcao">Função</label>
+              <select id="equipamentosaccess-funcao" className="form-select" value={form.funcao} onChange={campo("funcao")}>
                 {FUNCOES.map((f) => (
                   <option key={f.valor} value={f.valor}>
                     {f.label}
@@ -476,8 +476,8 @@ export function EquipamentosAccessPage() {
               <span className="form-hint">{FUNCOES.find((f) => f.valor === form.funcao)?.ajuda}</span>
             </div>
             <div className="form-field">
-              <label className="form-label required">Sentido</label>
-              <select className="form-select" value={form.sentido} onChange={campo("sentido")}>
+              <label className="form-label required" htmlFor="equipamentosaccess-sentido">Sentido</label>
+              <select id="equipamentosaccess-sentido" className="form-select" value={form.sentido} onChange={campo("sentido")}>
                 {SENTIDOS.map((s) => (
                   <option key={s.valor} value={s.valor}>
                     {s.label}
@@ -486,8 +486,8 @@ export function EquipamentosAccessPage() {
               </select>
             </div>
             <div className="form-field">
-              <label className="form-label required">Sincronização</label>
-              <select className="form-select" value={form.modoSincronizacao} onChange={campo("modoSincronizacao")}>
+              <label className="form-label required" htmlFor="equipamentosaccess-modo-sincronizacao">Sincronização</label>
+              <select id="equipamentosaccess-modo-sincronizacao" className="form-select" value={form.modoSincronizacao} onChange={campo("modoSincronizacao")}>
                 {MODOS_SINC.map((m) => (
                   <option key={m.valor} value={m.valor}>
                     {m.label}
@@ -500,8 +500,8 @@ export function EquipamentosAccessPage() {
 
           <div className="form-grid-2">
             <div className="form-field">
-              <label className="form-label required">IP</label>
-              <input
+              <label className="form-label required" htmlFor="equipamentosaccess-ip">IP</label>
+              <input id="equipamentosaccess-ip"
                 className={`form-input ${erros.ip ? "error" : ""}`}
                 value={form.ip}
                 onChange={campo("ip")}
@@ -510,8 +510,8 @@ export function EquipamentosAccessPage() {
               {erros.ip && <span className="form-error">{erros.ip}</span>}
             </div>
             <div className="form-field">
-              <label className="form-label required">Porta</label>
-              <input
+              <label className="form-label required" htmlFor="equipamentosaccess-porta">Porta</label>
+              <input id="equipamentosaccess-porta"
                 className={`form-input ${erros.porta ? "error" : ""}`}
                 type="number"
                 value={form.porta}
@@ -523,8 +523,8 @@ export function EquipamentosAccessPage() {
 
           <div className="form-grid-2">
             <div className="form-field">
-              <label className="form-label">Modelo</label>
-              <input
+              <label className="form-label" htmlFor="equipamentosaccess-modelo">Modelo</label>
+              <input id="equipamentosaccess-modelo"
                 className="form-input"
                 value={form.modelo}
                 onChange={campo("modelo")}
@@ -532,8 +532,8 @@ export function EquipamentosAccessPage() {
               />
             </div>
             <div className="form-field">
-              <label className="form-label required">Serial</label>
-              <input
+              <label className="form-label required" htmlFor="equipamentosaccess-serial">Serial</label>
+              <input id="equipamentosaccess-serial"
                 className={`form-input ${erros.serial ? "error" : ""}`}
                 value={form.serial}
                 onChange={campo("serial")}

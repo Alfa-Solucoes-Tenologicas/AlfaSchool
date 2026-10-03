@@ -320,8 +320,8 @@ export function SalasPage() {
         <div className="form-grid">
           <div className="form-grid-2">
             <div className="form-field">
-              <label className="form-label required">Unidade</label>
-              <select
+              <label className="form-label required" htmlFor="salas-unit-id">Unidade</label>
+              <select id="salas-unit-id"
                 className={`form-select ${erros.unitId ? "error" : ""}`}
                 value={form.unitId}
                 onChange={(e) => {
@@ -339,8 +339,8 @@ export function SalasPage() {
               {erros.unitId && <span className="form-error">{erros.unitId}</span>}
             </div>
             <div className="form-field">
-              <label className="form-label required">Zona</label>
-              <select
+              <label className="form-label required" htmlFor="salas-zona-id">Zona</label>
+              <select id="salas-zona-id"
                 className={`form-select ${erros.zonaId ? "error" : ""}`}
                 value={form.zonaId}
                 onChange={campo("zonaId")}
@@ -359,8 +359,8 @@ export function SalasPage() {
 
           <div className="form-grid-2">
             <div className="form-field">
-              <label className="form-label required">Nome</label>
-              <input
+              <label className="form-label required" htmlFor="salas-nome">Nome</label>
+              <input id="salas-nome"
                 className={`form-input ${erros.nome ? "error" : ""}`}
                 value={form.nome}
                 onChange={campo("nome")}
@@ -369,24 +369,24 @@ export function SalasPage() {
               {erros.nome && <span className="form-error">{erros.nome}</span>}
             </div>
             <div className="form-field">
-              <label className="form-label">Código</label>
-              <input className="form-input" value={form.codigo} onChange={campo("codigo")} placeholder="Ex.: B-12" />
+              <label className="form-label" htmlFor="salas-codigo">Código</label>
+              <input id="salas-codigo" className="form-input" value={form.codigo} onChange={campo("codigo")} placeholder="Ex.: B-12" />
               <span className="form-hint">Usado nos painéis e nas etiquetas.</span>
             </div>
           </div>
 
           <div className="form-grid-3">
             <div className="form-field">
-              <label className="form-label">Bloco</label>
-              <input className="form-input" value={form.bloco} onChange={campo("bloco")} placeholder="B" />
+              <label className="form-label" htmlFor="salas-bloco">Bloco</label>
+              <input id="salas-bloco" className="form-input" value={form.bloco} onChange={campo("bloco")} placeholder="B" />
             </div>
             <div className="form-field">
-              <label className="form-label">Andar</label>
-              <input className="form-input" value={form.andar} onChange={campo("andar")} placeholder="1" />
+              <label className="form-label" htmlFor="salas-andar">Andar</label>
+              <input id="salas-andar" className="form-input" value={form.andar} onChange={campo("andar")} placeholder="1" />
             </div>
             <div className="form-field">
-              <label className="form-label">Capacidade</label>
-              <input
+              <label className="form-label" htmlFor="salas-capacidade">Capacidade</label>
+              <input id="salas-capacidade"
                 className={`form-input ${erros.capacidade ? "error" : ""}`}
                 type="number"
                 min="1"

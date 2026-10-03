@@ -234,42 +234,42 @@ export function RedesEnsinoPage() {
             {activeTab === "dados" && (
               <div className="form-grid">
                 <div className="form-field">
-                  <label className="form-label required">Nome da Rede</label>
-                  <input className="form-input" value={form.nome} onChange={f("nome")} placeholder="Nome completo da rede de ensino" />
+                  <label className="form-label required" htmlFor="redesensino-nome">Nome da Rede</label>
+                  <input id="redesensino-nome" className="form-input" value={form.nome} onChange={f("nome")} placeholder="Nome completo da rede de ensino" />
                 </div>
                 <div className="form-grid-2">
                   <div className="form-field">
-                    <label className="form-label">CNPJ</label>
-                    <input className="form-input" value={form.document} onChange={f("document")} placeholder="00.000.000/0000-00" />
+                    <label className="form-label" htmlFor="redesensino-document">CNPJ</label>
+                    <input id="redesensino-document" className="form-input" value={form.document} onChange={f("document")} placeholder="00.000.000/0000-00" />
                   </div>
                   <div className="form-field">
-                    <label className="form-label">Responsável</label>
-                    <input className="form-input" value={form.responsavel} onChange={f("responsavel")} placeholder="Nome do responsável" />
+                    <label className="form-label" htmlFor="redesensino-responsavel">Responsável</label>
+                    <input id="redesensino-responsavel" className="form-input" value={form.responsavel} onChange={f("responsavel")} placeholder="Nome do responsável" />
                   </div>
                 </div>
                 <div className="form-field">
-                  <label className="form-label">Observações</label>
-                  <textarea className="form-textarea" value={form.obs} onChange={f("obs")} rows={3} />
+                  <label className="form-label" htmlFor="redesensino-obs">Observações</label>
+                  <textarea id="redesensino-obs" className="form-textarea" value={form.obs} onChange={f("obs")} rows={3} />
                 </div>
               </div>
             )}
             {activeTab === "contato" && (
               <div className="form-grid">
                 <div className="form-field">
-                  <label className="form-label">E-mail</label>
-                  <input className="form-input" type="email" value={form.email} onChange={f("email")} placeholder="contato@rede.edu.br" />
+                  <label className="form-label" htmlFor="redesensino-email">E-mail</label>
+                  <input id="redesensino-email" className="form-input" type="email" value={form.email} onChange={f("email")} placeholder="contato@rede.edu.br" />
                 </div>
                 <div className="form-field">
-                  <label className="form-label">Telefone</label>
-                  <input className="form-input" value={form.telefone} onChange={f("telefone")} placeholder="(00) 00000-0000" />
+                  <label className="form-label" htmlFor="redesensino-telefone">Telefone</label>
+                  <input id="redesensino-telefone" className="form-input" value={form.telefone} onChange={f("telefone")} placeholder="(00) 00000-0000" />
                 </div>
               </div>
             )}
             {activeTab === "status" && (
               <div className="form-grid">
                 <div className="form-field">
-                  <label className="form-label">Status SaaS</label>
-                  <select className="form-select" value={form.statusSaas} onChange={f("statusSaas")}>
+                  <label className="form-label" htmlFor="redesensino-status-saas">Status SaaS</label>
+                  <select id="redesensino-status-saas" className="form-select" value={form.statusSaas} onChange={f("statusSaas")}>
                     {STATUS_OPTIONS.map((s) => <option key={s} value={s}>{s}</option>)}
                   </select>
                 </div>

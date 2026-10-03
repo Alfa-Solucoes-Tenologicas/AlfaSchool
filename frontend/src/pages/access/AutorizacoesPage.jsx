@@ -537,8 +537,8 @@ export function AutorizacoesPage() {
         <div className="form-grid">
           <div className="form-grid-2">
             <div className="form-field">
-              <label className="form-label required">Aluno</label>
-              <select
+              <label className="form-label required" htmlFor="autorizacoes-aluno-id">Aluno</label>
+              <select id="autorizacoes-aluno-id"
                 className={`form-select ${erros.alunoId ? "error" : ""}`}
                 value={form.alunoId}
                 onChange={(e) => {
@@ -556,8 +556,8 @@ export function AutorizacoesPage() {
               {erros.alunoId && <span className="form-error">{erros.alunoId}</span>}
             </div>
             <div className="form-field">
-              <label className="form-label required">Pessoa autorizada</label>
-              <select
+              <label className="form-label required" htmlFor="autorizacoes-pessoa-autorizada-id">Pessoa autorizada</label>
+              <select id="autorizacoes-pessoa-autorizada-id"
                 className={`form-select ${erros.pessoaAutorizadaId ? "error" : ""}`}
                 value={form.pessoaAutorizadaId}
                 onChange={(e) => {
@@ -598,8 +598,8 @@ export function AutorizacoesPage() {
 
           <div className="form-grid-2">
             <div className="form-field">
-              <label className="form-label required">Vigência — início</label>
-              <input
+              <label className="form-label required" htmlFor="autorizacoes-vigencia-inicio">Vigência — início</label>
+              <input id="autorizacoes-vigencia-inicio"
                 className={`form-input ${erros.vigenciaInicio ? "error" : ""}`}
                 type="date"
                 value={form.vigenciaInicio}
@@ -611,8 +611,8 @@ export function AutorizacoesPage() {
               {erros.vigenciaInicio && <span className="form-error">{erros.vigenciaInicio}</span>}
             </div>
             <div className="form-field">
-              <label className={`form-label ${form.temporaria ? "required" : ""}`}>Vigência — fim</label>
-              <input
+              <label className={`form-label ${form.temporaria ? "required" : ""}`} htmlFor="autorizacoes-vigencia-fim">Vigência — fim</label>
+              <input id="autorizacoes-vigencia-fim"
                 className={`form-input ${erros.vigenciaFim ? "error" : ""}`}
                 type="date"
                 value={form.vigenciaFim}
@@ -642,8 +642,8 @@ export function AutorizacoesPage() {
 
           <div className="form-grid-2">
             <div className="form-field">
-              <label className="form-label">Faixa de horário — de</label>
-              <input
+              <label className="form-label" htmlFor="autorizacoes-hora-inicio">Faixa de horário — de</label>
+              <input id="autorizacoes-hora-inicio"
                 className="form-input"
                 type="time"
                 value={form.horaInicio}
@@ -654,8 +654,8 @@ export function AutorizacoesPage() {
               />
             </div>
             <div className="form-field">
-              <label className="form-label">Faixa de horário — até</label>
-              <input
+              <label className="form-label" htmlFor="autorizacoes-hora-fim">Faixa de horário — até</label>
+              <input id="autorizacoes-hora-fim"
                 className={`form-input ${erros.horaFim ? "error" : ""}`}
                 type="time"
                 value={form.horaFim}
@@ -673,8 +673,8 @@ export function AutorizacoesPage() {
           </div>
 
           <div className="form-field">
-            <label className="form-label">Observações</label>
-            <textarea
+            <label className="form-label" htmlFor="autorizacoes-observacoes">Observações</label>
+            <textarea id="autorizacoes-observacoes"
               className="form-textarea"
               rows={2}
               value={form.observacoes}

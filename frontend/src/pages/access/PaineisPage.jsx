@@ -399,15 +399,15 @@ export function PaineisPage() {
         <Feedback tipo="erro" mensagem={erroForm} />
         <div className="form-grid">
           <div className="form-field">
-            <label className="form-label required">Nome</label>
-            <input className={`form-input ${erros.nome ? "error" : ""}`} value={form.nome} onChange={campo("nome")} />
+            <label className="form-label required" htmlFor="paineis-nome">Nome</label>
+            <input id="paineis-nome" className={`form-input ${erros.nome ? "error" : ""}`} value={form.nome} onChange={campo("nome")} />
             {erros.nome && <span className="form-error">{erros.nome}</span>}
           </div>
 
           <div className="form-grid-2">
             <div className="form-field">
-              <label className="form-label required">Tipo</label>
-              <select className="form-select" value={form.tipo} onChange={campo("tipo")}>
+              <label className="form-label required" htmlFor="paineis-tipo">Tipo</label>
+              <select id="paineis-tipo" className="form-select" value={form.tipo} onChange={campo("tipo")}>
                 {TIPOS_PAINEL.map((t) => (
                   <option key={t.valor} value={t.valor}>
                     {t.label}
@@ -417,8 +417,8 @@ export function PaineisPage() {
               <span className="form-hint">{TIPOS_PAINEL.find((t) => t.valor === form.tipo)?.ajuda}</span>
             </div>
             <div className="form-field">
-              <label className="form-label required">Unidade</label>
-              <select
+              <label className="form-label required" htmlFor="paineis-unit-id">Unidade</label>
+              <select id="paineis-unit-id"
                 className={`form-select ${erros.unitId ? "error" : ""}`}
                 value={form.unitId}
                 onChange={campo("unitId")}
@@ -436,8 +436,8 @@ export function PaineisPage() {
 
           {form.tipo === "SALA" ? (
             <div className="form-field">
-              <label className="form-label required">Sala</label>
-              <select
+              <label className="form-label required" htmlFor="paineis-sala-id">Sala</label>
+              <select id="paineis-sala-id"
                 className={`form-select ${erros.salaId ? "error" : ""}`}
                 value={form.salaId}
                 onChange={campo("salaId")}
@@ -453,8 +453,8 @@ export function PaineisPage() {
             </div>
           ) : (
             <div className="form-field">
-              <label className="form-label required">Portaria</label>
-              <select
+              <label className="form-label required" htmlFor="paineis-portaria-id">Portaria</label>
+              <select id="paineis-portaria-id"
                 className={`form-select ${erros.portariaId ? "error" : ""}`}
                 value={form.portariaId}
                 onChange={campo("portariaId")}
@@ -471,8 +471,8 @@ export function PaineisPage() {
           )}
 
           <div className="form-field">
-            <label className="form-label required">Intervalo de atualização (segundos)</label>
-            <input
+            <label className="form-label required" htmlFor="paineis-segundos-atualizacao">Intervalo de atualização (segundos)</label>
+            <input id="paineis-segundos-atualizacao"
               className={`form-input ${erros.segundosAtualizacao ? "error" : ""}`}
               type="number"
               min="5"

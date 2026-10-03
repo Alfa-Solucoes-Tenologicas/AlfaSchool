@@ -59,8 +59,8 @@ function ConteudoConfirmar({
       <div style={{ color: "var(--color-text)" }}>{children}</div>
       {exigeMotivo && (
         <div className="form-field mt-3">
-          <label className="form-label required">{rotuloMotivo}</label>
-          <textarea
+          <label className="form-label required" htmlFor="confirmar-motivo">{rotuloMotivo}</label>
+          <textarea id="confirmar-motivo"
             className={`form-textarea ${erroMotivo ? "error" : ""}`}
             rows={3}
             value={motivo}
