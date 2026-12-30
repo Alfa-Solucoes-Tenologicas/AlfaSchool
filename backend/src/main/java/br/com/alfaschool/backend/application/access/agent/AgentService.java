@@ -1,12 +1,12 @@
 package br.com.alfaschool.backend.application.access.agent;
 
+import br.com.alfaschool.backend.domain.access.equipamento.TipoAgentTask;
+import br.com.alfaschool.backend.application.access.controlid.AcionamentoAcesso;
+import java.util.Set;
 import br.com.alfaschool.backend.application.access.agent.dto.AgentDtos;
-import br.com.alfaschool.backend.application.access.biometria.FaceService;
-import br.com.alfaschool.backend.application.access.biometria.FotoStorage;
 import br.com.alfaschool.backend.application.access.evento.EventoIngestaoService;
 import br.com.alfaschool.backend.application.access.evento.dto.LeituraBruta;
 import br.com.alfaschool.backend.application.access.evento.dto.ResultadoIngestao;
-import br.com.alfaschool.backend.domain.access.biometria.AccFace;
 import br.com.alfaschool.backend.domain.access.equipamento.AccAgentTask;
 import br.com.alfaschool.backend.domain.access.equipamento.StatusAgentTask;
 import br.com.alfaschool.backend.domain.access.shared.OrigemEvento;
@@ -14,7 +14,6 @@ import br.com.alfaschool.backend.domain.access.shared.TipoIdentificacao;
 import br.com.alfaschool.backend.domain.dispositivo.Dispositivo;
 import br.com.alfaschool.backend.infrastructure.crypto.SegredoCifrador;
 import br.com.alfaschool.backend.infrastructure.persistence.repository.AccAgentTaskRepository;
-import br.com.alfaschool.backend.infrastructure.persistence.repository.AccFaceRepository;
 import br.com.alfaschool.backend.infrastructure.persistence.repository.DispositivoRepository;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -27,7 +26,6 @@ import org.springframework.web.server.ResponseStatusException;
 
 import java.time.Instant;
 import java.util.ArrayList;
-import java.util.Base64;
 import java.util.List;
 import java.util.UUID;
 
@@ -44,26 +42,19 @@ public class AgentService {
 
     private static final Logger log = LoggerFactory.getLogger(AgentService.class);
 
-    /** Lote do delta. Grande demais e o agente estoura memoria num Raspberry. */
-    private static final int TAMANHO_PAGINA = 100;
+    private static final long VALIDADE_ACIONAMENTO_S = 30;
 
     private final DispositivoRepository dispositivos;
-    private final AccFaceRepository faces;
     private final AccAgentTaskRepository tarefas;
-    private final FotoStorage fotos;
     private final EventoIngestaoService ingestao;
     private final SegredoCifrador cifrador;
 
     public AgentService(DispositivoRepository dispositivos,
-                        AccFaceRepository faces,
                         AccAgentTaskRepository tarefas,
-                        FotoStorage fotos,
                         EventoIngestaoService ingestao,
                         SegredoCifrador cifrador) {
         this.dispositivos = dispositivos;
-        this.faces = faces;
         this.tarefas = tarefas;
-        this.fotos = fotos;
         this.ingestao = ingestao;
         this.cifrador = cifrador;
     }
@@ -111,64 +102,15 @@ public class AgentService {
         return saida;
     }
 
-    // =================================================================
-    // Delta de pessoas
-    // =================================================================
-
-    /**
-     * Pessoas e faces alteradas depois de {@code updatedAfter}.
-     *
-     * Faces sem base legal ou sem consentimento NAO entram na lista, em
-     * silencio para o agente e com log aqui. O agente e' um executor: ele
-     * nao pode ter a opcao de exportar um dado que a lei nao permite
-     * exportar.
-     */
+    /** O leitor, se existir, estiver ativo e for da unidade deste agente. */
     @Transactional(readOnly = true)
-    public AgentDtos.UsersPage users(UUID tenantId, Instant updatedAfter) {
-        Instant referencia = updatedAfter == null ? Instant.EPOCH : updatedAfter;
-        // Busca uma a mais para saber se ha proxima pagina sem um count.
-        List<AccFace> lote = faces
-                .findByTenantIdAndUpdatedAtGreaterThanAndDeletedFalseOrderByUpdatedAtAsc(
-                        tenantId, referencia, PageRequest.of(0, TAMANHO_PAGINA + 1));
-
-        boolean temMais = lote.size() > TAMANHO_PAGINA;
-        if (temMais) {
-            lote = lote.subList(0, TAMANHO_PAGINA);
-        }
-
-        List<AgentDtos.UserDto> itens = new ArrayList<>();
-        int bloqueadas = 0;
-        for (AccFace f : lote) {
-            String motivo = FaceService.motivoDeBloqueio(f);
-            if (motivo != null) {
-                bloqueadas++;
-                continue;
-            }
-            byte[] conteudo;
-            try {
-                conteudo = fotos.ler(f.getFotoKey());
-            } catch (RuntimeException e) {
-                log.warn("Foto da face {} indisponível no armazenamento: {}", f.getId(), e.getMessage());
-                continue;
-            }
-            itens.add(new AgentDtos.UserDto(
-                    f.getId(),
-                    f.getDeviceUserId(),
-                    f.getTitularTipo(),
-                    f.getTitularId(),
-                    f.getTitularTipo().name() + "-" + f.getDeviceUserId(),
-                    Base64.getEncoder().encodeToString(conteudo),
-                    FaceService.hashDaFoto(conteudo),
-                    f.isAtivo(),
-                    f.getUpdatedAt()));
-        }
-        if (bloqueadas > 0) {
-            log.info("{} face(s) omitidas do delta do agente por falta de base legal/consentimento.",
-                    bloqueadas);
-        }
-
-        Instant cursor = lote.isEmpty() ? referencia : lote.get(lote.size() - 1).getUpdatedAt();
-        return new AgentDtos.UsersPage(itens, cursor, temMais);
+    public Dispositivo leitorDoAgente(UUID tenantId, UUID unitId, UUID dispositivoId) {
+        return dispositivos.findById(dispositivoId)
+                .filter(d -> tenantId.equals(d.getTenantId()))
+                .filter(d -> Boolean.FALSE.equals(d.getDeleted()) && d.isAtivo())
+                .filter(d -> unitId == null || unitId.equals(d.getUnitId()))
+                .orElseThrow(() -> new ResponseStatusException(
+                        HttpStatus.NOT_FOUND, "Equipamento não encontrado."));
     }
 
     // =================================================================
@@ -200,28 +142,28 @@ public class AgentService {
     /**
      * Marca o equipamento como vivo.
      *
-     * Quem esta vivo, a rigor, e' o AGENTE — o leitor pode ter caido sem
-     * o agente perceber. Ainda assim e' a melhor informacao disponivel:
-     * sondar o leitor a partir da nuvem nao funciona (ele esta em
-     * 192.168.x) e so' gastaria timeout.
+     * Quem sonda o leitor e' o agente, que esta na mesma rede; daqui da
+     * nuvem ele nao e' alcancavel (192.168.x).
      */
     @Transactional
-    public void heartbeat(UUID tenantId, AgentDtos.HeartbeatRequest req) {
-        Dispositivo d = dispositivos.findById(req.dispositivoId())
-                .filter(x -> tenantId.equals(x.getTenantId()))
-                .filter(x -> Boolean.FALSE.equals(x.getDeleted()))
-                .orElseThrow(() -> new ResponseStatusException(
-                        HttpStatus.NOT_FOUND, "Equipamento não encontrado."));
-        Instant agora = Instant.now();
-        d.setUltimoHeartbeat(agora);
-        d.setUltimoPing(agora);
-        d.setOnline(true);
+    public void heartbeat(UUID tenantId, UUID unitId, AgentDtos.HeartbeatRequest req) {
+        Dispositivo d = leitorDoAgente(tenantId, unitId, req.dispositivoId());
         if (req.agentVersion() != null && !req.agentVersion().isBlank()) {
             d.setAgentVersion(req.agentVersion().length() > 20
                     ? req.agentVersion().substring(0, 20) : req.agentVersion());
         }
-        if (req.ultimoLogIdLido() != null) {
-            d.setUltimaLeituraLog(agora);
+        if (Boolean.FALSE.equals(req.leitorOnline())) {
+            // Agente vivo, leitor mudo: marcar online aqui era pintar de
+            // verde o leitor desligado enquanto o agente funcionasse.
+            d.setOnline(false);
+            d.setUltimoErro(req.erro() == null || req.erro().isBlank()
+                    ? "O leitor não respondeu ao agente local." : req.erro());
+        } else {
+            Instant agora = Instant.now();
+            d.setUltimoHeartbeat(agora);
+            d.setUltimoPing(agora);
+            d.setOnline(true);
+            d.setUltimoErro(null);
         }
         dispositivos.save(d);
     }
@@ -231,12 +173,19 @@ public class AgentService {
     // =================================================================
 
     @Transactional
-    public List<AgentDtos.TaskDto> tarefasPendentes(UUID tenantId, UUID dispositivoId) {
+    public List<AgentDtos.TaskDto> tarefasPendentes(UUID tenantId, UUID unitId, UUID dispositivoId) {
+        // So' os leitores deste agente: a escola com um agente por unidade
+        // perdia o comando para o agente errado, que o marcava como entregue.
+        Set<UUID> meus = devices(tenantId, unitId, false).stream()
+                .map(AgentDtos.DeviceDto::id).collect(java.util.stream.Collectors.toSet());
         List<AccAgentTask> pendentes = tarefas.buscarPendentes(
                 tenantId, StatusAgentTask.PENDENTE, dispositivoId, Instant.now(),
                 PageRequest.of(0, 50));
         List<AgentDtos.TaskDto> saida = new ArrayList<>();
         for (AccAgentTask t : pendentes) {
+            if (!meus.contains(t.getDispositivoId())) {
+                continue;
+            }
             // Marca ENVIADA na entrega: se o agente morrer antes de
             // responder, a tarefa fica visivel como pendurada em vez de
             // ser reentregue para sempre a cada polling.
@@ -246,6 +195,22 @@ public class AgentService {
             saida.add(AgentDtos.TaskDto.from(t));
         }
         return saida;
+    }
+
+    /**
+     * Pede ao agente para acionar porta ou catraca. Vale por pouco tempo:
+     * abrir a porta minutos depois do pedido e' pior do que nao abrir.
+     */
+    @Transactional
+    public void enfileirarAcionamento(Dispositivo d, AcionamentoAcesso acionamento) {
+        AccAgentTask t = new AccAgentTask();
+        t.setTenantId(d.getTenantId());
+        t.setDispositivoId(d.getId());
+        t.setTipo(TipoAgentTask.ACIONAR_ACESSO);
+        t.setParametros("{\"action\":\"" + acionamento.action() + "\",\"parameters\":\""
+                + acionamento.parametros() + "\"}");
+        t.setExpiraEm(Instant.now().plusSeconds(VALIDADE_ACIONAMENTO_S));
+        tarefas.save(t);
     }
 
     @Transactional

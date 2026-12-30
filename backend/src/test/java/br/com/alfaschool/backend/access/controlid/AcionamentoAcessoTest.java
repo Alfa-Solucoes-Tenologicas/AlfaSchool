@@ -89,11 +89,13 @@ class AcionamentoAcessoTest {
     }
 
     @Test
-    @DisplayName("sec_box exige o espaco depois da virgula, como o firmware")
+    @DisplayName("sec_box aceita o formato da documentacao e o que o AlfaControl usa em campo, e mais nenhum")
     void secBoxExigeFormatoExato() {
         assertThat(AcionamentoAcesso.de("SEC_BOX", "id=1, reason=3").parametros())
                 .isEqualTo("id=1, reason=3");
-        assertThatThrownBy(() -> AcionamentoAcesso.de("SEC_BOX", "id=1,reason=3"))
+        assertThat(AcionamentoAcesso.de("SEC_BOX", "id=65793,reason=3").parametros())
+                .isEqualTo("id=65793,reason=3");
+        assertThatThrownBy(() -> AcionamentoAcesso.de("SEC_BOX", "id=1,  reason=3"))
                 .isInstanceOf(IllegalArgumentException.class);
         assertThatThrownBy(() -> AcionamentoAcesso.de("SEC_BOX", "id=1, reason=9"))
                 .isInstanceOf(IllegalArgumentException.class);

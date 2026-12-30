@@ -251,6 +251,7 @@ export function EquipamentosAccessPage() {
               }`
             : "nunca enviou sinal"}
         </div>
+        {!online && item.ultimoErro && <div className="ac-meta text-danger">{item.ultimoErro}</div>}
       </div>
     );
   };

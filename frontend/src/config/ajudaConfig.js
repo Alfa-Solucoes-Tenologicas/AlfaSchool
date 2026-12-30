@@ -457,12 +457,12 @@ export const ajudaPorTela = {
     oQueE: "Os leitores de acesso instalados na escola.",
     comoUsar: [
       "Cadastre com IP, porta, portaria, função (quem ele lê) e sentido (entrada ou saída).",
-      "'Testar conexão' fala com o equipamento de verdade — se responder, ele está na rede e a senha está certa.",
+      "'Testar conexão' mostra o que o agente local encontrou na última conferência (a cada 30 segundos): sem resposta na rede, senha recusada ou tudo certo.",
       "O token de webhook é exibido UMA vez. Copie na hora.",
     ],
     regras: [
       "Leitor sem portaria e sem sentido não serve: é o sentido que permite parear entrada com saída e medir a permanência.",
-      "A sincronização é puxada pelo agente local no ritmo dele — não há comando de 'sincronize tudo agora'.",
+      "Quem grava e tira rostos é o agente local, leitor por leitor. Se um deles estiver desligado, os outros seguem e ele se acerta quando voltar.",
     ],
   },
 

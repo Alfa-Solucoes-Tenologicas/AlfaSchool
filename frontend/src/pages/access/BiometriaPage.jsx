@@ -30,6 +30,7 @@ const SITUACAO_EQUIPAMENTO = {
   PENDENTE: { label: "Na fila", classe: "badge-warning" },
   RECUSADA: { label: "Recusada", classe: "badge-danger" },
   REMOVIDA: { label: "Removida", classe: "badge-secondary" },
+  REMOCAO_PENDENTE: { label: "Remoção na fila", classe: "badge-warning" },
 };
 
 const FORM_VAZIO = {
@@ -404,7 +405,7 @@ function DetalheFace({ face, onFechar, onMudou, onTrocarFoto }) {
     else if (r.data?.status === "ACEITA") setMensagem({ tipo: "sucesso", mensagem: `${eq.dispositivoNome} gravou o rosto.` });
     else if (r.data?.status === "RECUSADA")
       setMensagem({ tipo: "erro", mensagem: `${eq.dispositivoNome} recusou a foto. ${r.data?.detalhe || ""}`.trim() });
-    else setMensagem({ tipo: "info", mensagem: `Envio para ${eq.dispositivoNome} na fila. O leitor ainda não confirmou.` });
+    else setMensagem({ tipo: "info", mensagem: `Envio para ${eq.dispositivoNome} na fila. O agente local grava em instantes, se o leitor estiver ligado.` });
     carregar();
     onMudou();
   };
@@ -422,7 +423,7 @@ function DetalheFace({ face, onFechar, onMudou, onTrocarFoto }) {
     setMensagem(
       r.data?.status === "REMOVIDA"
         ? { tipo: "sucesso", mensagem: `Rosto removido de ${remover.dispositivoNome}.` }
-        : { tipo: "alerta", mensagem: `O leitor ${remover.dispositivoNome} ainda não confirmou a remoção.` }
+        : { tipo: "alerta", mensagem: `Remoção na fila. O rosto sai de ${remover.dispositivoNome} assim que o agente local confirmar.` }
     );
     setRemover(null);
     carregar();
@@ -440,9 +441,15 @@ function DetalheFace({ face, onFechar, onMudou, onTrocarFoto }) {
     }
     setRevogando(false);
     const comFalha = r.data?.equipamentosComFalha || [];
+    const pendentes = r.data?.equipamentosPendentes || [];
     setFalhas(comFalha);
     setMensagem(
-      comFalha.length === 0
+      pendentes.length > 0
+        ? {
+            tipo: "alerta",
+            mensagem: `Consentimento revogado. O agente local ainda vai tirar o rosto de: ${pendentes.join(", ")}. Confira a situação abaixo.`,
+          }
+        : comFalha.length === 0
         ? { tipo: "sucesso", mensagem: `Consentimento revogado. Rosto removido de ${r.data?.removidaDeEquipamentos ?? 0} leitor(es).` }
         : null
     );
@@ -494,7 +501,8 @@ function DetalheFace({ face, onFechar, onMudou, onTrocarFoto }) {
         {(falhas?.length > 0 || (face.consentimentoRevogadoEm && face.remocoesPendentes > 0)) && (
           <Aviso tipo="erro" titulo="O rosto ainda pode estar em leitores">
             {falhas?.length > 0 ? <>Não foi possível remover de: <strong>{falhas.join(", ")}</strong>. </> : null}
-            Confira se o leitor está ligado e use Remover em cada um até a situação mudar para Removida.
+            O que está com “Remoção na fila” sai sozinho quando o leitor estiver ligado. Nos demais, use Remover até a
+            situação mudar para Removida.
           </Aviso>
         )}
 
@@ -526,7 +534,7 @@ function DetalheFace({ face, onFechar, onMudou, onTrocarFoto }) {
               <tbody>
                 {equipamentos.itens.map((eq) => {
                   const st = SITUACAO_EQUIPAMENTO[eq.status] || { label: "Não enviada", classe: "badge-secondary" };
-                  const podeEstarNoLeitor = eq.status && eq.status !== "REMOVIDA";
+                  const podeEstarNoLeitor = eq.status && eq.status !== "REMOVIDA" && eq.status !== "REMOCAO_PENDENTE";
                   return (
                     <tr key={eq.dispositivoId}>
                       <td>

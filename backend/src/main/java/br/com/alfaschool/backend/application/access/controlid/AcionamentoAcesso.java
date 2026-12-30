@@ -23,8 +23,8 @@ public record AcionamentoAcesso(Tipo tipo, String parametros) {
     public enum Tipo {
         /** Abre porta/portal 1 ou 2. */
         PORTA("door", Pattern.compile("^door=[12]$")),
-        /** Caixa de seguranca. O espaco depois da virgula e' exigido pelo firmware. */
-        SEC_BOX("sec_box", Pattern.compile("^id=[1-9]\\d*, reason=3$")),
+        /** Caixa de seguranca. A documentacao usa espaco depois da virgula; o AlfaControl abre portas sem ele. */
+        SEC_BOX("sec_box", Pattern.compile("^id=[1-9]\\d*, ?reason=3$")),
         /** Sentido de giro liberado na catraca. */
         CATRACA_GIRO("catra", Pattern.compile("^allow=(clockwise|anticlockwise|both)$")),
         /** Pulso direto de rele da catraca. */

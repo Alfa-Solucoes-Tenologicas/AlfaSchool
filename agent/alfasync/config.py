@@ -21,11 +21,12 @@ NOME_ARQUIVO = "config.json"
 
 # Intervalos padrao (segundos). Sao os do enunciado; o config pode sobrepor.
 INTERVALOS_PADRAO = {
-    "heartbeat_s": 5,
+    "heartbeat_s": 30,
     "eventos_s": 5,
     "fila_s": 15,
     "pessoas_s": 30,
-    "tarefas_s": 10,
+    # Curto: e o tempo entre clicar em "abrir" e a porta abrir.
+    "tarefas_s": 3,
 }
 
 FILA_PADRAO = {
@@ -117,7 +118,6 @@ def normalizar_device(bruto: Dict[str, Any]) -> Dict[str, Any]:
         "username": str(pega("username", "usuario", "login", padrao="admin")),
         "password": str(pega("password", "senha", padrao="")),
         "modelo": str(pega("modelo", "model", "tipo", "type", padrao="controlid_idface")),
-        "door_id": int(pega("door_id", "doorId", "porta_rele", padrao=1)),
         "ativo": bool(pega("ativo", "active", "enabled", padrao=True)),
     }
 
@@ -134,6 +134,14 @@ class Config:
         self.username = str(_exigir(dados, "backend.username"))
         self.password = str(_exigir(dados, "backend.password"))
         self.verify_ssl = bool(dados.get("backend", {}).get("verify_ssl", True))
+
+        # Buscar no servidor as senhas gravadas na tela Equipamentos poupa
+        # digita-las aqui, mas elas viajam em claro: so com HTTPS.
+        self.senhas_do_servidor = bool(dados.get("backend", {}).get("usar_senhas_do_servidor", False))
+        if self.senhas_do_servidor and not (self.backend_url.startswith("https://") and self.verify_ssl):
+            raise ConfigError(
+                "'backend.usar_senhas_do_servidor' exige base_url com https:// e verify_ssl ligado."
+            )
 
         if not self.backend_url.startswith(("http://", "https://")):
             raise ConfigError(
@@ -190,6 +198,9 @@ class Config:
         self.sessao_ttl_s = float(dados.get("dispositivo_sessao_ttl_s", 300))
 
         self.eventos_lote = int(dados.get("eventos_lote", 200))
+        # No primeiro contato com um leitor que ja estava em uso, passagem mais
+        # velha que isto nao sobe: seria o historico do sistema anterior.
+        self.historico_inicial_horas = float(dados.get("historico_inicial_horas", 72))
 
         base = dados.get("dados_dir") or diretorio_base()
         self.dados_dir = base if os.path.isabs(base) else os.path.join(diretorio_base(), base)

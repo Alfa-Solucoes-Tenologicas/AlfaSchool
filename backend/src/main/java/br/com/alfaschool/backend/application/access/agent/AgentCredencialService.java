@@ -73,6 +73,12 @@ public class AgentCredencialService {
                 "Copie a senha agora: ela não será exibida novamente.");
     }
 
+    @Transactional(readOnly = true)
+    public boolean ativa(UUID credencialId) {
+        return credenciais.findById(credencialId)
+                .filter(c -> c.isAtivo() && !Boolean.TRUE.equals(c.getDeleted())).isPresent();
+    }
+
     /**
      * Autentica o agente.
      *

@@ -4,26 +4,26 @@
     "client_id": "UUID-DA-UNIDADE-AQUI",
     "username": "PREENCHER",
     "password": "PREENCHER",
-    "verify_ssl": true
+    "verify_ssl": true,
+    "usar_senhas_do_servidor": false
   },
   "devices": [
     {
-      "id": "1",
+      "id": "ID-DO-EQUIPAMENTO-NA-TELA",
       "nome": "PORTARIA",
       "host": "192.168.1.100",
       "port": 80,
       "username": "admin",
       "password": "PREENCHER",
-      "modelo": "controlid_idface",
-      "door_id": 1
+      "modelo": "controlid_idface"
     }
   ],
   "intervalos": {
-    "heartbeat_s": 5,
+    "heartbeat_s": 30,
     "eventos_s": 5,
     "fila_s": 15,
     "pessoas_s": 30,
-    "tarefas_s": 10
+    "tarefas_s": 3
   },
   "fila": {
     "lote": 50,

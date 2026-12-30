@@ -141,22 +141,39 @@ def test_erro_de_rede_e_transitorio():
     assert erro.value.status_code is None
 
 
-def test_pagina_do_spring_e_entendida():
+def test_corpos_seguem_os_nomes_do_backend():
+    """Um nome trocado e 400 no backend, e a passagem seria descartada."""
     api = montar({
         ("post", "/login"): [RespostaFake(200, envelope({"token": "T1"}))],
-        ("get", "/users"): [RespostaFake(200, envelope(
-            {"content": [{"id": 1}], "totalPages": 2}))],
+        ("put", "/pendencias/f1"): [RespostaFake(200, envelope(None))],
+        ("put", "/tasks/t1/result"): [RespostaFake(200, envelope(None))],
+        ("post", "/heartbeat"): [RespostaFake(200, envelope(None))],
     })
-    pessoas, tem_mais = api.listar_pessoas(atualizadas_apos=1)
-    assert pessoas == [{"id": 1}]
-    assert tem_mais is True
+    corpos = []
+    original = api._sessao.request
+    api._sessao.request = lambda m, u, **k: (corpos.append(k.get("json")), original(m, u, **k))[1]
+    api.confirmar_pendencia("d1", "f1", "RECUSADA", "abc", 5, "Face too distant")
+    api.responder_tarefa("t1", False, "leitor fora")
+    api.enviar_heartbeat({"dispositivoId": "d1", "leitorOnline": True, "erro": None})
+    assert corpos[0] == {"resultado": "RECUSADA", "fotoHash": "abc", "codigo": 5,
+                         "mensagem": "Face too distant"}
+    assert corpos[1] == {"sucesso": False, "resultado": "leitor fora"}
+    assert set(corpos[2]) == {"dispositivoId", "leitorOnline", "erro", "agentVersion"}
 
 
-def test_lista_crua_de_pessoas_tambem_serve():
-    api = montar({
-        ("post", "/login"): [RespostaFake(200, envelope({"token": "T1"}))],
-        ("get", "/users"): [RespostaFake(200, envelope([{"id": 1}]))],
-    })
-    pessoas, tem_mais = api.listar_pessoas()
-    assert pessoas == [{"id": 1}]
-    assert tem_mais is False
+def test_token_vencido_e_renovado_uma_vez_por_varias_rotinas():
+    import threading
+    api = montar({})
+    api.token = "velho"
+    logins = []
+
+    def autenticar():
+        logins.append(1)
+        api.token = "novo"
+        return "novo"
+
+    api.autenticar = autenticar
+    threads = [threading.Thread(target=api._renovar, args=("velho",)) for _ in range(18)]
+    [t.start() for t in threads]
+    [t.join() for t in threads]
+    assert len(logins) == 1

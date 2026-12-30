@@ -1,9 +1,9 @@
-"""Estado: reinicio do contador do leitor e hash de fotos."""
+"""Estado: reinicio do contador do leitor e primeiro contato."""
 import os
 
 import pytest
 
-from state import State, hash_foto
+from state import State
 
 
 @pytest.fixture
@@ -47,30 +47,17 @@ def test_reinicio_e_por_equipamento(estado):
     assert estado.last_event_id("2") == 500
 
 
-def test_foto_identica_nao_e_reenviada(estado):
-    assinatura = hash_foto("Zm90by1iYXNlNjQ=")
-    assert estado.foto_ja_enviada("1", 7, assinatura) is False
-    estado.registrar_foto("1", 7, assinatura)
-    assert estado.foto_ja_enviada("1", 7, assinatura) is True
-    # Foto trocada no cadastro: hash muda e o envio volta a acontecer.
-    assert estado.foto_ja_enviada("1", 7, hash_foto("outra")) is False
-    # Pessoa removida: esquecer garante o reenvio num recadastro.
-    estado.esquecer_foto("1", 7)
-    assert estado.foto_ja_enviada("1", 7, assinatura) is False
-
-
 def test_persiste_entre_partidas(tmp_path):
     caminho = str(tmp_path / "state.json")
     primeiro = State(caminho)
     primeiro.set_last_event_id("1", 77)
-    primeiro.registrar_foto("1", 9, "abc")
-    primeiro.users_updated_after = 1700000000000
+    primeiro.concluir_carga_inicial("1")
     primeiro.salvar()
 
     segundo = State(caminho)
     assert segundo.last_event_id("1") == 77
-    assert segundo.hash_da_foto("1", 9) == "abc"
-    assert segundo.users_updated_after == 1700000000000
+    assert segundo.em_carga_inicial("1") is False
+    assert segundo.em_carga_inicial("2") is True
 
 
 def test_state_corrompido_nao_derruba_o_gateway(tmp_path):
@@ -87,3 +74,22 @@ def test_gravacao_nao_deixa_arquivo_temporario(tmp_path):
     estado.salvar()
     assert os.path.exists(caminho)
     assert not os.path.exists(caminho + ".tmp")
+
+
+def test_varias_rotinas_gravando_ao_mesmo_tempo(tmp_path):
+    """Seis leitores gravam o mesmo arquivo: nenhum cursor pode se perder."""
+    import threading
+
+    caminho = str(tmp_path / "state.json")
+    estado = State(caminho)
+
+    def gravar(device):
+        for n in range(1, 41):
+            estado.set_last_event_id(device, n)
+            estado.salvar()
+
+    threads = [threading.Thread(target=gravar, args=(str(d),)) for d in range(6)]
+    [t.start() for t in threads]
+    [t.join() for t in threads]
+    relido = State(caminho)
+    assert [relido.last_event_id(str(d)) for d in range(6)] == [40] * 6

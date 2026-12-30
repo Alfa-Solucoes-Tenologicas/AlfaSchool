@@ -99,6 +99,10 @@ public class Dispositivo extends BaseEntity {
     @Column(name = "agent_version", length = 20)
     private String agentVersion;
 
+    /** Por que o agente nao fala com este leitor. Nulo quando esta tudo certo. */
+    @Column(name = "ultimo_erro", length = 255)
+    private String ultimoErro;
+
     /** Ate onde ja lemos o historico do leitor, para o polling incremental. */
     @Column(name = "ultima_leitura_log")
     private Instant ultimaLeituraLog;
@@ -131,6 +135,10 @@ public class Dispositivo extends BaseEntity {
     public Instant getUltimoPing() { return ultimoPing; }
     public void setUltimoPing(Instant v) { this.ultimoPing = v; }
 
+    public String getUltimoErro() { return ultimoErro; }
+    public void setUltimoErro(String v) {
+        this.ultimoErro = v == null ? null : v.substring(0, Math.min(v.length(), 255));
+    }
     public UUID getPortariaId() { return portariaId; }
     public void setPortariaId(UUID v) { this.portariaId = v; }
     public FuncaoDispositivo getFuncao() { return funcao; }

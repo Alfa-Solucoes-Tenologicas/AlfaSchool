@@ -94,6 +94,7 @@ class BiometriaExportacaoTest {
         dispositivo.setTenantId(tenantId);
         dispositivo.setDeleted(false);
         dispositivo.setNome("Catraca Entrada");
+        dispositivo.setModoSync(br.com.alfaschool.backend.domain.access.shared.ModoSync.DIRETO);
         when(dispositivos.findById(dispositivoId)).thenReturn(Optional.of(dispositivo));
 
         when(sincronizacoes.findByFaceIdAndDispositivoId(any(), any())).thenReturn(Optional.empty());

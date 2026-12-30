@@ -4,6 +4,7 @@ Cobre a fiacao que os testes de unidade nao pegam: cursor, fila, idempotencia e
 a reacao ao contador do leitor reiniciar.
 """
 import calendar
+import time
 
 import pytest
 
@@ -11,6 +12,11 @@ from agent import Gateway
 from backend_api import BackendApiError
 from config import Config
 from device_api import DeviceApiError
+
+
+def coletar(gateway):
+    for device_id, device in gateway.devices.items():
+        gateway._coletar_eventos(device, gateway.apis[device_id])
 
 
 def epoch(dia, hora, minuto):
@@ -24,22 +30,12 @@ class LeitorFake:
         self.eventos = eventos or []
         self.host = "192.168.0.10"
         self.nome = "PORTARIA"
-        self.aberturas = []
-        self.removidos = []
 
     def listar_eventos(self, desde_id=0, limite=200):
         return [e for e in self.eventos if int(e["id"]) >= int(desde_id)]
 
     def ping(self, timeout=3.0):
         return True, 5
-
-    def abrir_porta(self, door_id=1):
-        self.aberturas.append(door_id)
-        return {"success": True}
-
-    def remover_usuario(self, user_id):
-        self.removidos.append(user_id)
-        return {}
 
     def fechar(self):
         pass
@@ -57,6 +53,7 @@ def gateway(tmp_path):
                     "username": "SYNC", "password": "senha"},
         "devices": [],
         "dados_dir": str(tmp_path),
+        "historico_inicial_horas": 10 ** 6,    # as datas dos testes sao fixas
     })
     g = Gateway(cfg)
     yield g
@@ -74,11 +71,11 @@ def test_evento_novo_vai_ao_backend_e_avanca_o_cursor(gateway):
     enviados = []
     gateway.backend.enviar_evento = lambda p: enviados.append(p)
 
-    gateway._worker_eventos()
+    coletar(gateway)
 
     assert len(enviados) == 1
-    assert enviados[0]["personId"] == "500"
-    assert enviados[0]["timestamp"] == "2026-09-18T07:30:00-03:00"
+    assert enviados[0]["deviceUserId"] == 500
+    assert enviados[0]["time"] == epoch(18, 7, 30)
     assert gateway.state.last_event_id("7") == 10
     assert gateway.fila.total() == 0        # entregue: nao fica na fila
 
@@ -90,8 +87,8 @@ def test_sentinela_nao_e_reenviada(gateway):
     enviados = []
     gateway.backend.enviar_evento = lambda p: enviados.append(p)
 
-    gateway._worker_eventos()
-    gateway._worker_eventos()
+    coletar(gateway)
+    coletar(gateway)
     assert len(enviados) == 1
 
 
@@ -103,7 +100,7 @@ def test_backend_fora_guarda_na_fila_sem_perder_passagem(gateway):
         raise BackendApiError("sem internet", transitorio=True)
 
     gateway.backend.enviar_evento = cai
-    gateway._worker_eventos()
+    coletar(gateway)
 
     assert gateway.fila.total() == 1
     # E o reenvio entrega quando a internet volta, uma vez so.
@@ -130,14 +127,14 @@ def test_contador_reiniciado_reimporta_em_vez_de_travar(gateway):
 
     # O leitor so devolve o que casa com o filtro: com o cursor la na frente, nada.
     for _ in range(2):
-        gateway._worker_eventos()
+        coletar(gateway)
     assert enviados == []                          # tolerancia a lote vazio pontual
     assert gateway.state.last_event_id("7") == 48312
 
-    gateway._worker_eventos()                      # terceiro vazio: zera o cursor
+    coletar(gateway)                      # terceiro vazio: zera o cursor
     assert gateway.state.last_event_id("7") == 0
 
-    gateway._worker_eventos()                      # agora reimporta
+    coletar(gateway)                      # agora reimporta
     assert len(enviados) == 2
     assert gateway.state.last_event_id("7") == 2
 
@@ -147,12 +144,12 @@ def test_lote_vazio_pontual_nao_reimporta(gateway):
     leitor = LeitorFake([{"id": 10, "user_id": 1, "time": epoch(18, 8, 0), "event": 4}])
     instalar_leitor(gateway, leitor)
     gateway.backend.enviar_evento = lambda p: None
-    gateway._worker_eventos()
+    coletar(gateway)
     assert gateway.state.last_event_id("7") == 10
 
     leitor.eventos = []                            # soluco do firmware
-    gateway._worker_eventos()
-    gateway._worker_eventos()
+    coletar(gateway)
+    coletar(gateway)
     assert gateway.state.last_event_id("7") == 10  # cursor preservado
 
 
@@ -168,7 +165,7 @@ def test_firmware_que_ignora_o_filtro_tambem_e_detectado(gateway):
     enviados = []
     gateway.backend.enviar_evento = lambda p: enviados.append(p)
 
-    gateway._worker_eventos()
+    coletar(gateway)
     assert len(enviados) == 1
     assert gateway.state.last_event_id("7") == 1
 
@@ -184,38 +181,39 @@ def test_leitor_mudo_nao_derruba_os_outros(gateway):
     enviados = []
     gateway.backend.enviar_evento = lambda p: enviados.append(p)
 
-    gateway._worker_eventos()
+    coletar(gateway)
     assert len(enviados) == 1
 
 
-def test_tarefa_abrir_acesso_pulsa_o_rele(gateway):
-    leitor = LeitorFake()
+def test_historico_do_sistema_anterior_nao_sobe_no_primeiro_contato(gateway):
+    """Leitor usado: o access_logs traz anos de passagens com numeros de outra gente."""
+    gateway.config.historico_inicial_horas = 72
+    agora = int(time.time()) - 3 * 3600          # relogio de parede da escola
+    leitor = LeitorFake([
+        {"id": 1, "user_id": 1000, "time": agora - 90 * 86400, "event": 7},
+        {"id": 2, "user_id": 1000, "time": agora - 60, "event": 7},
+    ])
     instalar_leitor(gateway, leitor)
-    ok, erro = gateway._executar_tarefa("abrir_acesso", {"deviceId": "7"})
-    assert ok is True and erro == ""
-    assert leitor.aberturas == [1]
+    enviados = []
+    gateway.backend.enviar_evento = lambda p: enviados.append(p["deviceLogId"])
+    coletar(gateway)
+    assert enviados == [2]
+
+    # Depois do primeiro contato nada e velho demais: leitor que ficou fora uma
+    # semana entrega tudo o que guardou.
+    leitor.eventos.append({"id": 3, "user_id": 1000, "time": agora - 7 * 86400, "event": 7})
+    coletar(gateway)
+    assert enviados == [2, 3]
 
 
-def test_tarefa_para_equipamento_de_outro_gateway_falha_com_motivo(gateway):
-    instalar_leitor(gateway, LeitorFake())
-    ok, erro = gateway._executar_tarefa("abrir_acesso", {"deviceId": "99"})
-    assert ok is False
-    assert "99" in erro
-
-
-def test_tarefa_remover_pessoa(gateway):
-    leitor = LeitorFake()
-    instalar_leitor(gateway, leitor)
-    gateway.state.registrar_foto("7", 500, "hash")
-    ok, _erro = gateway._executar_tarefa("remover_pessoa", {"pessoaId": 500})
-    assert ok is True
-    assert leitor.removidos == [500]
-    # Esquecer o hash garante o reenvio da face num recadastro.
-    assert gateway.state.hash_da_foto("7", 500) is None
-
-
-def test_comando_desconhecido_volta_como_erro(gateway):
-    instalar_leitor(gateway, LeitorFake())
-    ok, erro = gateway._executar_tarefa("formatar_leitor", {})
-    assert ok is False
-    assert "desconhecido" in erro
+def test_leitor_que_ignora_o_limite_e_lido_em_partes(gateway):
+    gateway.config.eventos_lote = 10
+    instalar_leitor(gateway, LeitorFake(
+        [{"id": n, "user_id": 1, "time": epoch(18, 8, 0), "event": 7} for n in range(1, 26)]))
+    enviados = []
+    gateway.backend.enviar_evento = lambda p: enviados.append(p["deviceLogId"])
+    for esperado in (10, 19, 25):
+        coletar(gateway)
+        assert gateway.state.last_event_id("7") >= esperado - 1
+    coletar(gateway)
+    assert enviados == list(range(1, 26))

@@ -98,21 +98,14 @@ def test_corpo_de_eventos_usa_filtro_por_id_inclusivo(leitor):
 
 def test_nome_com_aspas_nao_quebra_o_json(leitor):
     """Motivo de o corpo ir por json.dumps, nunca por concatenacao."""
-    leitor.criar_usuario(5, 'Ana D\'Avila "A"', "2026-1")
+    leitor.gravar_usuario(5, 'Ana D\'Avila "A"')
     _url, corpo, _timeout = leitor._http.chamadas[-1]
     assert corpo["values"][0]["name"] == 'Ana D\'Avila "A"'
 
 
-def test_abrir_porta_usa_parameters_door(leitor):
-    """`id=N` responde 200 e NAO pulsa o rele — armadilha do firmware."""
-    leitor.abrir_porta(2)
-    _url, corpo, _timeout = leitor._http.chamadas[-1]
-    assert corpo["actions"][0] == {"action": "door", "parameters": "door=2"}
-
-
 def test_toda_chamada_tem_timeout(leitor):
     leitor.listar_eventos(0, 10)
-    leitor.abrir_porta(1)
+    leitor.acionar()
     assert all(timeout is not None for _url, _corpo, timeout in leitor._http.chamadas)
 
 
@@ -125,14 +118,3 @@ def test_leitor_mudo_vira_erro_claro(leitor):
     with pytest.raises(DeviceApiError) as erro:
         leitor.listar_eventos(0, 10)
     assert "PORTARIA" in str(erro.value)
-
-
-def test_remover_usuario_monta_where(leitor):
-    leitor.remover_usuario(9)
-    _url, corpo, _timeout = leitor._http.chamadas[-1]
-    assert corpo == {"object": "users", "where": {"users": {"id": 9}}}
-
-
-def test_foto_invalida_nao_vai_para_o_leitor(leitor):
-    with pytest.raises(DeviceApiError):
-        leitor.enviar_foto(5, "")

@@ -1,5 +1,6 @@
 package br.com.alfaschool.backend.application.access.biometria;
 
+import br.com.alfaschool.backend.domain.access.shared.StatusFaceSync;
 import br.com.alfaschool.backend.application.access.biometria.dto.FaceEquipamentoDto;
 import br.com.alfaschool.backend.application.access.biometria.dto.FaceResumoDto;
 import br.com.alfaschool.backend.domain.access.shared.TitularTipo;
@@ -131,7 +132,9 @@ public class FaceController {
     public ResponseEntity<ApiResponse<FaceSyncDto>> remover(@PathVariable UUID id,
                                                             @PathVariable UUID dispositivoId) {
         AccFaceSync sync = service.remover(tenant(), id, dispositivoId);
-        return ResponseEntity.ok(ApiResponse.of(200, "Biometria removida do equipamento.",
+        return ResponseEntity.ok(ApiResponse.of(200,
+                sync.getStatus() == StatusFaceSync.REMOVIDA ? "Biometria removida do equipamento."
+                        : "Remoção na fila do agente local.",
                 FaceSyncDto.from(sync)));
     }
 
@@ -158,7 +161,10 @@ public class FaceController {
         FaceService.RevogacaoConsentimento r =
                 service.revogarConsentimento(tenant(), id, ContextoAcesso.userIdOuNulo(), motivo);
 
-        String mensagem = r.equipamentosComFalha().isEmpty()
+        String mensagem = !r.equipamentosPendentes().isEmpty() && r.equipamentosComFalha().isEmpty()
+                ? "Consentimento revogado. O agente local vai tirar o rosto de: "
+                  + String.join(", ", r.equipamentosPendentes()) + "."
+                : r.equipamentosComFalha().isEmpty()
                 ? "Consentimento revogado. A biometria foi removida de " + r.removidaDeEquipamentos()
                   + " equipamento(s)."
                 : "Consentimento revogado, mas estes equipamentos não confirmaram a remoção: "

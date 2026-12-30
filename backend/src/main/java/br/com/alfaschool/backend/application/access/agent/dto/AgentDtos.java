@@ -7,7 +7,6 @@ import br.com.alfaschool.backend.domain.access.equipamento.TipoAgentTask;
 import br.com.alfaschool.backend.domain.access.shared.FuncaoDispositivo;
 import br.com.alfaschool.backend.domain.access.shared.ModoSync;
 import br.com.alfaschool.backend.domain.access.shared.SentidoAcesso;
-import br.com.alfaschool.backend.domain.access.shared.TitularTipo;
 import br.com.alfaschool.backend.domain.dispositivo.Dispositivo;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
@@ -77,26 +76,6 @@ public final class AgentDtos {
         }
     }
 
-    /**
-     * Pessoa + face a sincronizar. Vem apenas quem passou pela checagem
-     * de base legal e consentimento — o agente nao tem como saber disso e
-     * nao deve precisar saber.
-     */
-    public record UserDto(
-            UUID faceId,
-            long deviceUserId,
-            TitularTipo titularTipo,
-            UUID titularId,
-            String nomeNoEquipamento,
-            String fotoBase64,
-            String fotoHash,
-            boolean ativo,
-            Instant atualizadoEm) {
-    }
-
-    public record UsersPage(java.util.List<UserDto> itens, Instant proximoCursor, boolean temMais) {
-    }
-
     /** Uma leitura vinda do agente. O epoch e' o do relogio LOCAL do leitor. */
     public record EventRequest(
             @NotNull(message = "dispositivoId é obrigatório.") UUID dispositivoId,
@@ -114,7 +93,9 @@ public final class AgentDtos {
     public record HeartbeatRequest(
             @NotNull(message = "dispositivoId é obrigatório.") UUID dispositivoId,
             String agentVersion,
-            Long ultimoLogIdLido) {
+            /** Falso quando o agente esta vivo mas este leitor nao responde. Nulo = nao informado. */
+            Boolean leitorOnline,
+            String erro) {
     }
 
     public record TaskDto(

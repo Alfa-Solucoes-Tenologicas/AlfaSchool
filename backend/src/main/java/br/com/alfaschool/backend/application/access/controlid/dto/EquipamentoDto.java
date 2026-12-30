@@ -36,7 +36,8 @@ public record EquipamentoDto(
         boolean temSenha,
         boolean temWebhookToken,
         Instant ultimoHeartbeat,
-        String agentVersion
+        String agentVersion,
+        String ultimoErro
 ) {
     public static EquipamentoDto from(Dispositivo d) {
         return new EquipamentoDto(
@@ -59,6 +60,7 @@ public record EquipamentoDto(
                 d.getSenhaCifrada() != null && d.getSenhaCifrada().length > 0,
                 d.getWebhookTokenHash() != null && !d.getWebhookTokenHash().isBlank(),
                 d.getUltimoHeartbeat(),
-                d.getAgentVersion());
+                d.getAgentVersion(),
+                d.getUltimoErro());
     }
 }

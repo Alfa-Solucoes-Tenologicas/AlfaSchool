@@ -13,15 +13,27 @@ O gateway coleta a passagem e roda o comando que mandaram. Ele nunca decide
 autorizacao por conta propria. (Regra offline — liberar acesso com a internet
 caida — **nao esta implementada**.)
 
-## O que ele faz, em cinco rotinas
+## O que ele faz
+
+Cada leitor tem as suas proprias rotinas: um leitor desligado nao atrasa os outros.
 
 | Rotina | Intervalo padrao | O que faz |
 |---|---|---|
-| heartbeat | 5s | diz ao backend que o gateway e cada leitor estao vivos |
-| eventos | 5s | le `access_logs` dos leitores, converte e envia |
+| heartbeat (por leitor) | 30s | confere se o leitor responde e aceita a senha, acerta o relogio uma vez por dia e conta ao backend |
+| passagens (por leitor) | 5s | le `access_logs` e envia |
+| rostos (por leitor) | 30s | grava e tira os rostos que faltam **naquele** leitor; a cada 6h confere o que ele tem de verdade |
 | fila | 15s | reenvia o que ficou pendente (internet caida) |
-| pessoas | 30s | delta de pessoas e faces do backend para os leitores |
-| tarefas | 10s | executa `sincronizar_pessoa`, `abrir_acesso`, `remover_pessoa` |
+| tarefas | 3s | executa o comando de abrir porta ou catraca |
+
+O que falta em cada leitor fica guardado no backend ate o agente confirmar. Leitor
+que passou dias desligado, ou que foi formatado, recebe tudo quando volta — e perde
+os rostos cujo consentimento foi revogado nesse meio-tempo.
+
+A foto e ajustada antes do envio (posicao, tamanho e formato que o leitor aceita).
+Se o leitor achar o rosto longe, o agente aproxima e tenta de novo.
+
+No primeiro contato com um leitor ja usado, passagens com mais de 72h sao ignoradas
+(`historico_inicial_horas`): sao do sistema anterior.
 
 Nenhuma passagem se perde quando a internet cai: o evento entra numa fila SQLite
 em disco **antes** de o envio ser tentado, e sai de la quando o backend confirma.
@@ -29,7 +41,7 @@ em disco **antes** de o envio ser tentado, e sai de la quando o backend confirma
 ## Requisitos
 
 - Python 3.11 ou mais novo
-- `requests` (unica dependencia: `pip install -r requirements.txt`)
+- `requests` e `Pillow` (`pip install -r requirements.txt`)
 - A maquina precisa enxergar os leitores na LAN (porta 80) e a internet.
 - Sem interface grafica: e um processo de terminal/servico.
 
@@ -58,10 +70,24 @@ O `config.example.json` **nao contem credencial nenhuma** — e so o esqueleto, 
 os campos de senha vem com `PREENCHER`. O `config.json` preenchido nao vai para
 o repositorio.
 
-A lista autoritativa de equipamentos vem de `GET /agent/devices`. O que esta em
-`devices` serve para (a) guardar a senha de administracao do leitor, que o
-backend nao precisa conhecer, e (b) manter a escola funcionando na primeira
-subida ou com o backend fora do ar.
+A lista de equipamentos vem do backend (tela **Leitores de Acesso**): leitor que
+nao esta cadastrado la e ignorado. O que esta em `devices` guarda a senha de
+administracao de cada leitor; a ligacao e feita pelo `id` ou, se ele nao bater, pelo
+IP. Senha errada de um leitor aparece na tela, no proprio leitor da lista.
+
+### Escola com varios leitores
+
+Um agente atende todos os leitores da mesma rede. Repita o bloco em `devices`, um por
+leitor. Se todos forem cadastrados com login e senha na tela **Leitores de Acesso**,
+da para nao repetir as senhas aqui:
+
+```jsonc
+"backend": { …, "usar_senhas_do_servidor": true },   // so aceito com https://
+"devices": []
+```
+
+Escola com unidades em redes diferentes precisa de um agente (e uma credencial) por
+unidade.
 
 Campos opcionais (`intervalos`, `fila`, `timeouts`, `log`, `dados_dir`) tem
 padrao razoavel; so mexa se precisar.
@@ -119,7 +145,7 @@ Tudo ao lado do `agent.py` (ou do executavel), a menos que `dados_dir` diga outr
 | `config.json` | credenciais e intervalos (nunca versionado) |
 | `alfasync.log` | log rotativo, 5 MB x 5 arquivos — tambem sai na tela |
 | `event_queue.db` | fila SQLite de eventos ainda nao confirmados |
-| `state.json` | cursor de eventos por leitor + hash das fotos ja enviadas |
+| `state.json` | ate onde cada leitor ja foi lido |
 
 Para ver a fila:
 
@@ -134,7 +160,7 @@ Eventos ficam na fila no maximo 72h (`fila.retencao_horas`).
 O log avisa **uma vez por transicao**, nao a cada ciclo:
 
 ```
-PORTARIA (192.168.1.100) parou de responder na rede local: … Confira energia, cabo e o IP do leitor.
+PORTARIA (192.168.1.100) fora do ar: O leitor não responde na rede da escola. Confira energia, cabo e IP.
 ```
 
 Na ordem:
@@ -163,7 +189,7 @@ Outros sintomas comuns:
 
 ```bash
 docker run --rm -v "$PWD/agent/alfasync":/app -w /app python:3.11-slim \
-  sh -c "pip install -q requests pytest && python -m pytest -q"
+  sh -c "pip install -q requests pillow pytest && python -m pytest -q"
 ```
 
 Ou, com as dependencias instaladas, `python -m pytest -q` de dentro de
@@ -178,8 +204,10 @@ Rotas sob `/api/v1/access/agent`, com resposta embrulhada em
 |---|---|
 | `POST /login` | `{clientId, username, password}` → token |
 | `GET /devices` | equipamentos desta unidade |
-| `GET /users?updatedAfter=` | delta paginado de pessoas + faces |
-| `POST /events` | envia evento de passagem |
-| `POST /heartbeat` | status e versao |
+| `GET /devices/{id}/pendencias` | rostos a gravar ou tirar deste leitor |
+| `PUT /devices/{id}/pendencias/{faceId}` | o que o leitor respondeu |
+| `POST /devices/{id}/inventario` | os cadastros que o leitor tem de verdade |
+| `POST /events` | envia passagem |
+| `POST /heartbeat` | situacao de cada leitor e versao |
 | `GET /tasks/pending` | fila de comandos |
 | `PUT /tasks/{id}/result` | devolve resultado |

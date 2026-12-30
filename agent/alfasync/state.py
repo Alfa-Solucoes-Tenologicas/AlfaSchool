@@ -1,15 +1,8 @@
 """Estado local do gateway (state.json), por equipamento.
 
-Guarda duas coisas:
-
-* `last_event_id`: ate onde ja lemos o historico de cada leitor. Sem isso, um
-  reinicio do gateway reimportaria todo o access_logs do equipamento.
-* `fotos`: hash da foto ja gravada em cada leitor, por pessoa. Sem isso, cada
-  ciclo de sincronizacao reenviaria a mesma imagem para o leitor — trinta
-  segundos de rede e CPU do equipamento gastos a toa, e o leitor fica lento na
-  hora da entrada, que e exatamente quando ele precisa responder.
-
-E guarda o cursor do delta de pessoas (`updatedAfter`).
+Guarda ate onde ja lemos o historico de cada leitor: sem isso, um reinicio do
+gateway reimportaria todo o access_logs do equipamento. O que falta gravar ou
+tirar de cada leitor NAO mora aqui: quem sabe e o backend, leitor por leitor.
 
 O arquivo e gravado de forma atomica (tmp + os.replace): queda de energia no meio
 da gravacao nao pode deixar um state.json truncado, que faria o gateway comecar
@@ -19,7 +12,7 @@ import json
 import logging
 import os
 import threading
-from typing import Any, Dict, Optional
+from typing import Any, Dict
 
 logger = logging.getLogger(__name__)
 
@@ -28,7 +21,7 @@ class State:
     def __init__(self, caminho: str):
         self.caminho = caminho
         self._lock = threading.RLock()
-        self._dados: Dict[str, Any] = {"devices": {}, "users_updated_after": None}
+        self._dados: Dict[str, Any] = {"devices": {}}
         self._carregar()
 
     # ─── persistencia ─────────────────────────────────────────────────────────
@@ -41,7 +34,6 @@ class State:
                 dados = json.load(fh)
             if isinstance(dados, dict):
                 self._dados["devices"] = dados.get("devices") or {}
-                self._dados["users_updated_after"] = dados.get("users_updated_after")
         except Exception as e:
             # State corrompido nao pode impedir o gateway de subir: sem ele o
             # leitor e reimportado, o que e chato, mas nao perde passagem nenhuma
@@ -49,8 +41,11 @@ class State:
             logger.warning(f"state.json ilegivel ({e}) — comecando com estado vazio.")
 
     def salvar(self) -> None:
+        # Um por vez: ha uma rotina por leitor e todas gravam o mesmo arquivo.
         with self._lock:
-            copia = json.dumps(self._dados, ensure_ascii=False, indent=2)
+            self._gravar(json.dumps(self._dados, ensure_ascii=False, indent=2))
+
+    def _gravar(self, copia: str) -> None:
         try:
             pasta = os.path.dirname(os.path.abspath(self.caminho))
             if pasta:
@@ -67,7 +62,7 @@ class State:
     def _device(self, device_id: str) -> Dict[str, Any]:
         with self._lock:
             devices = self._dados.setdefault("devices", {})
-            return devices.setdefault(str(device_id), {"last_event_id": 0, "fotos": {}})
+            return devices.setdefault(str(device_id), {"last_event_id": 0, "carga_inicial": True})
 
     # ─── cursor de eventos ────────────────────────────────────────────────────
 
@@ -107,46 +102,10 @@ class State:
             return True
         return False
 
-    # ─── fotos ────────────────────────────────────────────────────────────────
+    def em_carga_inicial(self, device_id: str) -> bool:
+        """True ate alcancar o presente num leitor que nunca lemos antes."""
+        return bool(self._device(device_id).get("carga_inicial", False))
 
-    def hash_da_foto(self, device_id: str, pessoa_id: Any) -> Optional[str]:
-        return self._device(device_id).get("fotos", {}).get(str(pessoa_id))
-
-    def foto_ja_enviada(self, device_id: str, pessoa_id: Any, hash_foto: str) -> bool:
-        return bool(hash_foto) and self.hash_da_foto(device_id, pessoa_id) == hash_foto
-
-    def registrar_foto(self, device_id: str, pessoa_id: Any, hash_foto: str) -> None:
+    def concluir_carga_inicial(self, device_id: str) -> None:
         with self._lock:
-            self._device(device_id).setdefault("fotos", {})[str(pessoa_id)] = hash_foto
-
-    def esquecer_foto(self, device_id: str, pessoa_id: Any) -> None:
-        """Chamado ao remover a pessoa: sem isso, um recadastro nao reenviaria a face."""
-        with self._lock:
-            self._device(device_id).get("fotos", {}).pop(str(pessoa_id), None)
-
-    def esquecer_dispositivo(self, device_id: str) -> None:
-        with self._lock:
-            self._dados.get("devices", {}).pop(str(device_id), None)
-
-    # ─── cursor do delta de pessoas ───────────────────────────────────────────
-
-    @property
-    def users_updated_after(self) -> Optional[int]:
-        with self._lock:
-            return self._dados.get("users_updated_after")
-
-    @users_updated_after.setter
-    def users_updated_after(self, valor: Optional[int]) -> None:
-        with self._lock:
-            self._dados["users_updated_after"] = valor
-
-
-def hash_foto(conteudo: Any) -> str:
-    """Hash estavel da foto, para comparar entre ciclos."""
-    import hashlib
-
-    if conteudo is None:
-        return ""
-    if isinstance(conteudo, str):
-        conteudo = conteudo.encode("utf-8", "ignore")
-    return hashlib.sha256(conteudo).hexdigest()
+            self._device(device_id)["carga_inicial"] = False

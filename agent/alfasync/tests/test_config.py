@@ -27,7 +27,7 @@ def escrever(tmp_path, dados):
 def test_carrega_e_aplica_padroes(tmp_path):
     cfg = carregar(escrever(tmp_path, BASE))
     assert cfg.backend_url == "https://escola.exemplo"
-    assert cfg.intervalo_heartbeat == 5
+    assert cfg.intervalo_heartbeat == 30
     assert cfg.intervalo_fila == 15
     assert cfg.fila_retencao_horas == 72
     assert cfg.devices[0]["port"] == 80
@@ -92,3 +92,13 @@ def test_exemplo_nao_contem_credencial():
     assert exemplo["devices"][0]["password"] == "PREENCHER"
     # E precisa ser um esqueleto valido: so faltam as credenciais.
     assert set(exemplo["backend"]) >= {"base_url", "client_id", "username", "password"}
+
+
+def test_senhas_do_servidor_so_com_https(tmp_path):
+    """As senhas dos leitores viajariam em claro."""
+    dados = json.loads(json.dumps(BASE))
+    dados["backend"]["usar_senhas_do_servidor"] = True
+    assert carregar(escrever(tmp_path, dados)).senhas_do_servidor is True
+    dados["backend"]["base_url"] = "http://escola.exemplo"
+    with pytest.raises(ConfigError):
+        carregar(escrever(tmp_path, dados))

@@ -138,7 +138,7 @@ def mensagem_do_servidor(resposta, limite: int = 400) -> str:
 class BackendApi:
     def __init__(self, base_url: str, client_id: str, username: str, password: str,
                  timeout: float = 30.0, verify_ssl: bool = True,
-                 agent_version: str = "0.1.0"):
+                 agent_version: str = "0.2.0", pedir_senhas: bool = False):
         self.base_url = base_url.rstrip("/")
         self.client_id = client_id
         self.username = username
@@ -146,10 +146,17 @@ class BackendApi:
         self.timeout = timeout
         self.verify_ssl = verify_ssl
         self.agent_version = agent_version
+        self.pedir_senhas = pedir_senhas
 
         self.token: Optional[str] = None
         self._sessao = requests.Session()
         self._lock = threading.Lock()   # protege o token entre as threads do laco
+        # Um login por vez: com seis leitores, o token vencido seria renovado por
+        # dezoito rotinas no mesmo instante.
+        self._login_lock = threading.Lock()
+        adaptador = requests.adapters.HTTPAdapter(pool_maxsize=32)
+        self._sessao.mount("http://", adaptador)
+        self._sessao.mount("https://", adaptador)
         # Rotas que ja responderam 404: uma linha de WARN por rota, nao uma por ciclo.
         # Com 5s de polling, logar sempre encheria o disco da maquina da escola.
         self._rotas_ausentes: set = set()
@@ -163,10 +170,16 @@ class BackendApi:
         with self._lock:
             token = self.token
         if not token:
-            self.autenticar()
-            with self._lock:
-                token = self.token
+            token = self._renovar(None)
         return {"Authorization": f"Bearer {token}", "Content-Type": "application/json"}
+
+    def _renovar(self, vencido: Optional[str]) -> str:
+        with self._login_lock:
+            with self._lock:
+                atual = self.token
+            if atual and atual != vencido:
+                return atual      # outra rotina ja renovou
+            return self.autenticar()
 
     def autenticar(self) -> str:
         """POST /agent/login → token. Levanta BackendApiError se nao vier token."""
@@ -225,9 +238,10 @@ class BackendApi:
         leitura (devices, users, tasks), que um backend mais velho pode nao ter.
         """
         url = self._url(rota)
+        cabecalhos = self._cabecalhos()
         try:
             resposta = self._sessao.request(
-                metodo, url, headers=self._cabecalhos(), params=params, json=json_body,
+                metodo, url, headers=cabecalhos, params=params, json=json_body,
                 timeout=timeout or self.timeout, verify=self.verify_ssl,
             )
         except requests.RequestException as e:
@@ -238,9 +252,7 @@ class BackendApi:
         if resposta.status_code == 401 and not _reautenticou:
             # Token expirou ou o backend reiniciou: pega outro e repete uma vez.
             logger.debug("401 do backend — reautenticando.")
-            with self._lock:
-                self.token = None
-            self.autenticar()
+            self._renovar(cabecalhos["Authorization"].removeprefix("Bearer "))
             return self._requisitar(metodo, rota, params=params, json_body=json_body,
                                     timeout=timeout, tolerar_404=tolerar_404,
                                     _reautenticou=True)
@@ -282,36 +294,33 @@ class BackendApi:
 
     def listar_dispositivos(self) -> List[Dict[str, Any]]:
         """GET /agent/devices — equipamentos desta unidade. Lista vazia se a rota nao existe."""
-        dados = self._requisitar("get", "/devices", tolerar_404=True, timeout=15)
+        params = {"incluirSenha": "true"} if self.pedir_senhas else None
+        dados = self._requisitar("get", "/devices", params=params, tolerar_404=True, timeout=15)
         if dados is None:
             return []
         if isinstance(dados, dict):
             dados = dados.get("content") or dados.get("devices") or []
         return [d for d in dados if isinstance(d, dict)]
 
-    def listar_pessoas(self, atualizadas_apos: Optional[int] = None,
-                       pagina: int = 0, tamanho: int = 200) -> Tuple[List[Dict[str, Any]], bool]:
-        """GET /agent/users?updatedAfter= — delta paginado.
+    def pendencias(self, device_id: str, limite: int) -> List[Dict[str, Any]]:
+        """GET /agent/devices/{id}/pendencias — rostos a gravar ou tirar DESTE leitor."""
+        dados = self._requisitar("get", f"/devices/{device_id}/pendencias",
+                                 params={"limite": limite}, timeout=60)
+        return [p for p in (dados or []) if isinstance(p, dict)]
 
-        Devolve (pessoas, tem_mais). `tem_mais` vem do envelope de pagina quando o
-        backend manda um; sem isso, deduz por "a pagina veio cheia".
-        """
-        params: Dict[str, Any] = {"page": pagina, "size": tamanho}
-        if atualizadas_apos is not None:
-            params["updatedAfter"] = atualizadas_apos
-        dados = self._requisitar("get", "/users", params=params, tolerar_404=True, timeout=60)
-        if dados is None:
-            return [], False
-        if isinstance(dados, dict):
-            pessoas = dados.get("content") or dados.get("users") or dados.get("items") or []
-            total_paginas = dados.get("totalPages")
-            if isinstance(total_paginas, int):
-                return list(pessoas), (pagina + 1) < total_paginas
-            if isinstance(dados.get("last"), bool):
-                return list(pessoas), not dados["last"]
-            return list(pessoas), len(pessoas) >= tamanho
-        pessoas = [p for p in dados if isinstance(p, dict)]
-        return pessoas, len(pessoas) >= tamanho
+    def confirmar_pendencia(self, device_id: str, face_id: str, resultado: str,
+                            foto_hash: Optional[str] = None, codigo: Optional[int] = None,
+                            mensagem: str = "") -> None:
+        """PUT .../pendencias/{faceId}. Sem a confirmacao, a pendencia volta no proximo ciclo."""
+        self._requisitar("put", f"/devices/{device_id}/pendencias/{face_id}", json_body={
+            "resultado": resultado, "fotoHash": foto_hash, "codigo": codigo,
+            "mensagem": mensagem[:250] or None,
+        })
+
+    def enviar_inventario(self, device_id: str, ids: List[int]) -> Dict[str, Any]:
+        """POST .../inventario — o que o leitor tem gravado, para o backend conferir."""
+        return self._requisitar("post", f"/devices/{device_id}/inventario",
+                                json_body={"deviceUserIds": ids}, timeout=60) or {}
 
     def enviar_evento(self, evento: Dict[str, Any]) -> Any:
         """POST /agent/events — uma passagem. Levanta BackendApiError classificado."""
@@ -319,9 +328,7 @@ class BackendApi:
 
     def enviar_heartbeat(self, corpo: Dict[str, Any]) -> Any:
         """POST /agent/heartbeat — status e versao. Nunca derruba o laco."""
-        corpo = dict(corpo)
-        corpo.setdefault("clientId", self.client_id)
-        corpo.setdefault("agentVersion", self.agent_version)
+        corpo = {**corpo, "agentVersion": self.agent_version}
         return self._requisitar("post", "/heartbeat", json_body=corpo,
                                 tolerar_404=True, timeout=15)
 
@@ -334,19 +341,13 @@ class BackendApi:
             dados = dados.get("content") or dados.get("tasks") or []
         return [t for t in dados if isinstance(t, dict)]
 
-    def responder_tarefa(self, task_id: Any, sucesso: bool,
-                         erro: str = "", extra: Optional[Dict[str, Any]] = None) -> None:
+    def responder_tarefa(self, task_id: Any, sucesso: bool, erro: str = "") -> None:
         """PUT /agent/tasks/{id}/result — devolve o resultado.
 
-        Falha aqui nao pode derrubar o worker: a tarefa volta como pendente no
-        proximo ciclo, e reexecutar `sincronizar_pessoa` ou `remover_pessoa` e
-        inofensivo (ambas sao idempotentes no leitor).
+        Falha aqui nao pode derrubar o worker. A tarefa nao e reentregue: abrir a
+        porta de novo porque a resposta se perdeu seria pior.
         """
-        corpo: Dict[str, Any] = {"success": bool(sucesso)}
-        if erro:
-            corpo["error"] = erro[:500]
-        if extra:
-            corpo.update(extra)
+        corpo = {"sucesso": bool(sucesso), "resultado": erro[:500] or None}
         try:
             self._requisitar("put", f"/tasks/{task_id}/result", json_body=corpo,
                              tolerar_404=True, timeout=30)

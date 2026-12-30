@@ -79,7 +79,7 @@ public class FaceConsultaJdbc {
                 + contar("s.status = 'ACEITA'") + " AS aceitos, "
                 + contar("s.status IN ('PENDENTE', 'ENVIADA')") + " AS pendentes, "
                 + contar("s.status = 'RECUSADA'") + " AS recusados, "
-                + contar("s.codigo_erro = 'REVOGACAO_FALHOU'") + " AS remocoes "
+                + contar("(s.codigo_erro = 'REVOGACAO_FALHOU' OR s.status = 'REMOCAO_PENDENTE')") + " AS remocoes "
                 + where + " ORDER BY titular_nome, f.id LIMIT ? OFFSET ?";
         args.add(pageable.getPageSize());
         args.add(pageable.getOffset());

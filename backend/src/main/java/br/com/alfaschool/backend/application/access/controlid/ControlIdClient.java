@@ -142,7 +142,9 @@ public class ControlIdClient {
         valores.put("id", usuario.id());
         valores.put("registration", usuario.registration());
         valores.put("name", usuario.nome());
-        criarObjetos(d, "users", List.of(valores), true);
+        if (!criarObjetos(d, "users", List.of(valores), true)) {
+            alterarUsuario(d, usuario);
+        }
 
         ObjectNode vinculo = mapper.createObjectNode();
         vinculo.put("user_id", usuario.id());
@@ -208,7 +210,22 @@ public class ControlIdClient {
         }
     }
 
-    private void criarObjetos(Dispositivo d, String objeto, List<ObjectNode> valores,
+    /** create_objects nao atualiza quem ja existe: nome antigo ficava no leitor para sempre. */
+    private void alterarUsuario(Dispositivo d, ControlIdUsuario usuario) {
+        ObjectNode body = mapper.createObjectNode();
+        body.put("object", "users");
+        body.putObject("values").put("registration", usuario.registration()).put("name", usuario.nome());
+        body.putObject("where").putObject("users").put("id", usuario.id());
+        ResponseEntity<String> resp = comSessao(d, sessao ->
+                postJson(d.baseUrl() + "/modify_objects.fcgi?session=" + sessao, body));
+        if (!resp.getStatusCode().is2xxSuccessful()) {
+            throw new ControlIdException("Falha ao atualizar o usuário " + usuario.id() + " no equipamento "
+                    + d.getNome() + ": " + resumo(resp.getBody()), resp.getStatusCode().value(), null);
+        }
+    }
+
+    /** @return false quando o registro ja existia no equipamento */
+    private boolean criarObjetos(Dispositivo d, String objeto, List<ObjectNode> valores,
                               boolean toleraDuplicado) {
         ObjectNode body = mapper.createObjectNode();
         body.put("object", objeto);
@@ -218,7 +235,7 @@ public class ControlIdClient {
                 postJson(d.baseUrl() + "/create_objects.fcgi?session=" + sessao, body));
 
         if (resp.getStatusCode().is2xxSuccessful()) {
-            return;
+            return true;
         }
         String corpo = resp.getBody() == null ? "" : resp.getBody().toLowerCase(Locale.ROOT);
         boolean duplicado = corpo.contains("unique") || corpo.contains("constraint")
@@ -226,7 +243,7 @@ public class ControlIdClient {
         if (toleraDuplicado && resp.getStatusCode().value() == 400 && duplicado) {
             // O firmware responde 400 para "ja existe". E' o estado desejado.
             log.debug("Objeto {} já existia no equipamento {}", objeto, d.getNome());
-            return;
+            return false;
         }
         throw new ControlIdException("Falha ao criar " + objeto + " no equipamento "
                 + d.getNome() + ": HTTP " + resp.getStatusCode().value() + " "
@@ -353,9 +370,20 @@ public class ControlIdClient {
      * NAO e' idempotente. Timeout nao autoriza reenvio.
      */
     public void acionar(Dispositivo d, AcionamentoAcesso acionamento) {
+        String action = acionamento.action();
+        String parametros = acionamento.parametros();
+        if (acionamento.tipo() == AcionamentoAcesso.Tipo.PORTA) {
+            Long secBox = secBoxAtiva(d);
+            if (secBox != null) {
+                // Fechadura ligada no modulo externo: "door" pulsa so' o rele
+                // interno, responde OK e a porta continua fechada.
+                action = "sec_box";
+                parametros = "id=" + secBox + ",reason=3";
+            }
+        }
         ObjectNode acao = mapper.createObjectNode();
-        acao.put("action", acionamento.action());
-        acao.put("parameters", acionamento.parametros());
+        acao.put("action", action);
+        acao.put("parameters", parametros);
         ObjectNode body = mapper.createObjectNode();
         body.putArray("actions").add(acao);
 
@@ -369,6 +397,40 @@ public class ControlIdClient {
         }
         validarRespostaGenerica(resp.getBody(), d,
                 "Acionamento recusado pelo equipamento " + d.getNome());
+        if (resp.getBody() != null && resp.getBody().contains("\"actions\"")) {
+            for (JsonNode item : ler(resp.getBody(), d).path("actions")) {
+                String status = item.path("status").asText("allowed");
+                if (!"allowed".equals(status)) {
+                    throw new ControlIdException("Acionamento recusado pelo equipamento "
+                            + d.getNome() + ": " + status);
+                }
+            }
+        }
+    }
+
+    /** Id de fabrica da SecBox; preferido quando ha mais de uma ativa. */
+    private static final long SEC_BOX_PADRAO = 65793L;
+
+    /** Firmware sem a tabela responde 400: e' o mesmo que nao ter SecBox. */
+    private Long secBoxAtiva(Dispositivo d) {
+        ObjectNode body = mapper.createObjectNode();
+        body.put("object", "sec_boxs");
+        ResponseEntity<String> resp = comSessao(d, sessao ->
+                postJson(d.baseUrl() + "/load_objects.fcgi?session=" + sessao, body));
+        if (!resp.getStatusCode().is2xxSuccessful()) {
+            return null;
+        }
+        Long primeira = null;
+        for (JsonNode sb : ler(resp.getBody(), d).path("sec_boxs")) {
+            if (sb.path("enabled").asBoolean() && sb.hasNonNull("id")) {
+                long id = sb.get("id").asLong();
+                if (id == SEC_BOX_PADRAO) {
+                    return id;
+                }
+                primeira = primeira == null ? Long.valueOf(id) : primeira;
+            }
+        }
+        return primeira;
     }
 
     // =================================================================

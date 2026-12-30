@@ -1,5 +1,7 @@
 package br.com.alfaschool.backend.application.access.controlid;
 
+import br.com.alfaschool.backend.application.access.agent.AgentService;
+import br.com.alfaschool.backend.domain.access.shared.ModoSync;
 import br.com.alfaschool.backend.application.access.controlid.dto.AcionamentoRequest;
 import br.com.alfaschool.backend.application.access.controlid.dto.CredenciaisEquipamentoRequest;
 import br.com.alfaschool.backend.application.access.controlid.dto.EquipamentoDto;
@@ -40,15 +42,18 @@ public class EquipamentoAccessController {
     private final WebhookTokenService webhookTokens;
     private final SegredoCifrador cifrador;
     private final ControlIdClient client;
+    private final AgentService agente;
 
     public EquipamentoAccessController(DispositivoRepository dispositivos,
                                        WebhookTokenService webhookTokens,
                                        SegredoCifrador cifrador,
-                                       ControlIdClient client) {
+                                       ControlIdClient client,
+                                       AgentService agente) {
         this.dispositivos = dispositivos;
         this.webhookTokens = webhookTokens;
         this.cifrador = cifrador;
         this.client = client;
+        this.agente = agente;
     }
 
     @GetMapping
@@ -123,6 +128,17 @@ public class EquipamentoAccessController {
             + "and hasAuthority('PERM_ACESSO_EQUIPAMENTOS_GERIR')")
     public ResponseEntity<ApiResponse<Map<String, Object>>> testarConexao(@PathVariable UUID id) {
         Dispositivo d = carregar(id);
+        if (d.getModoSync() == ModoSync.AGENTE) {
+            // Daqui o leitor nao e' alcancavel: vale a ultima palavra do agente.
+            if (!d.isOnline()) {
+                throw new ResponseStatusException(HttpStatus.BAD_GATEWAY,
+                        d.getUltimoErro() != null ? d.getUltimoErro()
+                                : "O agente local não deu sinal deste leitor. Confira se o AlfaSync está rodando na escola.");
+            }
+            return ResponseEntity.ok(ApiResponse.of(200, "Equipamento respondeu ao agente local",
+                    Map.of("dispositivoId", d.getId(), "ip", String.valueOf(d.getIp()),
+                            "porta", d.getPorta() == null ? 0 : d.getPorta())));
+        }
         try {
             // login() e nao sessao(): a sessao devolve a credencial em
             // cache e nao encostaria no equipamento — o botao diria "OK"
@@ -152,6 +168,16 @@ public class EquipamentoAccessController {
             acionamento = AcionamentoAcesso.de(req.tipo(), req.parametros());
         } catch (IllegalArgumentException e) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, e.getMessage());
+        }
+        if (d.getModoSync() == ModoSync.AGENTE) {
+            if (!d.isOnline()) {
+                throw new ResponseStatusException(HttpStatus.CONFLICT,
+                        "O leitor está offline. O comando não foi enviado.");
+            }
+            agente.enfileirarAcionamento(d, acionamento);
+            return ResponseEntity.ok(ApiResponse.of(200, "Comando entregue ao agente local.",
+                    Map.of("dispositivoId", id, "acao", acionamento.action(),
+                            "parametros", acionamento.parametros())));
         }
         try {
             client.acionar(d, acionamento);

@@ -17,7 +17,7 @@ def epoch_do_firmware(ano, mes, dia, hora, minuto, segundo) -> int:
 
 def test_epoch_local_vira_iso_com_offset_de_sao_paulo():
     epoch = epoch_do_firmware(2026, 9, 18, 7, 5, 3)
-    assert clock.epoch_local_para_iso(epoch) == "2026-09-18T07:05:03-03:00"
+    assert clock.epoch_local_para_datetime(epoch).isoformat() == "2026-09-18T07:05:03-03:00"
 
 
 def test_virada_de_dia_para_a_frente():
@@ -28,16 +28,16 @@ def test_virada_de_dia_para_a_frente():
     fecha errada.
     """
     epoch = epoch_do_firmware(2026, 9, 19, 0, 30, 0)
-    assert clock.epoch_local_para_iso(epoch) == "2026-09-19T00:30:00-03:00"
+    assert clock.epoch_local_para_datetime(epoch).isoformat() == "2026-09-19T00:30:00-03:00"
 
     errado = datetime.fromtimestamp(epoch, clock.TZ_ESCOLA).isoformat()
     assert errado == "2026-09-18T21:30:00-03:00"
-    assert clock.epoch_local_para_iso(epoch) != errado
+    assert clock.epoch_local_para_datetime(epoch).isoformat() != errado
 
 
 def test_virada_de_dia_para_tras():
     epoch = epoch_do_firmware(2026, 9, 18, 23, 40, 15)
-    assert clock.epoch_local_para_iso(epoch) == "2026-09-18T23:40:15-03:00"
+    assert clock.epoch_local_para_datetime(epoch).isoformat() == "2026-09-18T23:40:15-03:00"
 
 
 def test_instante_real_corresponde_ao_relogio_de_parede():
@@ -77,7 +77,3 @@ def test_sem_warn_dentro_da_tolerancia(caplog):
     with caplog.at_level(logging.WARNING, logger="clock"):
         clock.checar_relogio("PORTARIA", epoch, agora_real)
     assert not [r for r in caplog.records if r.levelno >= logging.WARNING]
-
-
-def test_agora_iso_tem_offset():
-    assert clock.agora_iso().endswith("-03:00")

@@ -40,20 +40,6 @@ def epoch_local_para_datetime(epoch: int) -> datetime:
     return componentes.replace(tzinfo=TZ_ESCOLA)
 
 
-def epoch_local_para_iso(epoch: int) -> str:
-    """ISO-8601 com offset, no formato que o backend espera: 2026-09-18T07:05:03-03:00."""
-    return epoch_local_para_datetime(epoch).isoformat()
-
-
-def agora_iso() -> str:
-    """Instante atual do gateway em ISO-8601 com offset.
-
-    Usado quando o evento vem sem `time` — e melhor registrar a passagem com o
-    horario do gateway do que descartar a passagem.
-    """
-    return datetime.now(TZ_ESCOLA).replace(microsecond=0).isoformat()
-
-
 def desvio_do_relogio(epoch_leitor: int, agora_epoch: Optional[float] = None) -> float:
     """Quantos segundos o relogio do leitor esta adiantado em relacao ao gateway.
 

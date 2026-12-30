@@ -11,6 +11,7 @@ import br.com.alfaschool.backend.application.access.controlid.FotoRecusadaExcept
 import br.com.alfaschool.backend.application.access.controlid.dto.ControlIdUsuario;
 import br.com.alfaschool.backend.domain.access.biometria.AccFace;
 import br.com.alfaschool.backend.domain.access.biometria.AccFaceSync;
+import br.com.alfaschool.backend.domain.access.shared.ModoSync;
 import br.com.alfaschool.backend.domain.access.shared.StatusFaceSync;
 import br.com.alfaschool.backend.domain.dispositivo.Dispositivo;
 import br.com.alfaschool.backend.infrastructure.persistence.repository.AccFaceRepository;
@@ -111,6 +112,7 @@ public class FaceService {
                     "Este cadastro tem consentimento registrado. Para retirá-lo, use Revogar consentimento.");
         }
         String fotoAnterior = nova ? null : face.getFotoKey();
+        boolean voltouAtras = face.getConsentimentoRevogadoEm() != null;
 
         String chave;
         try {
@@ -147,6 +149,12 @@ public class FaceService {
         // avaliar a imagem NOVA. Deixar ACEITA de uma foto que nao existe
         // mais e' a mentira que acc_face_sync existe para impedir.
         sincronizacoes.findByTenantIdAndFaceId(tenantId, salva.getId()).forEach(s -> {
+            // Leitor de onde a escola tirou o rosto continua sem ele: trocar
+            // a foto nao desfaz a remocao. Consentimento novo desfaz.
+            if (!voltouAtras && (s.getStatus() == StatusFaceSync.REMOVIDA
+                    || s.getStatus() == StatusFaceSync.REMOCAO_PENDENTE)) {
+                return;
+            }
             s.setStatus(StatusFaceSync.PENDENTE);
             s.setFotoHash(null);
             s.setCodigoErro(null);
@@ -217,6 +225,19 @@ public class FaceService {
         byte[] conteudo = fotos.ler(face.getFotoKey());
         String hash = hashDaFoto(conteudo);
 
+        if (dispositivo.getModoSync() == ModoSync.AGENTE) {
+            // O servidor nao alcanca a rede da escola: fica na fila deste
+            // leitor e o agente busca no proximo ciclo.
+            if (sync.getStatus() != StatusFaceSync.ACEITA || !hash.equals(sync.getFotoHash())) {
+                sync.setStatus(StatusFaceSync.PENDENTE);
+                sync.setCodigoErro(null);
+                sync.setDetalhe(null);
+                sync.setTentativas(0);
+                sincronizacoes.save(sync);
+            }
+            return sync;
+        }
+
         // Mesma imagem ja aceita neste leitor: nao reenvia. Num ciclo
         // diario com 2000 alunos isso e' a diferenca entre reenviar tudo
         // toda madrugada e reenviar so' quem mudou de foto.
@@ -267,16 +288,23 @@ public class FaceService {
                 .orElseThrow(() -> new ResponseStatusException(
                         HttpStatus.NOT_FOUND, "Equipamento não encontrado."));
 
+        AccFaceSync sync = obterOuCriarSync(tenantId, face.getId(), dispositivo.getId());
+        if (dispositivo.getModoSync() == ModoSync.AGENTE) {
+            if (!podeEstarNoLeitor(sync)) {
+                marcarRemovida(sync);
+            } else if (atendidoPeloAgente(dispositivo)) {
+                sync.setStatus(StatusFaceSync.REMOCAO_PENDENTE);
+                sync.setTentativas(0);
+            } else {
+                throw new ResponseStatusException(HttpStatus.CONFLICT, "O leitor " + dispositivo.getNome()
+                        + " está desativado e o agente não fala mais com ele. Apague o rosto na tela do próprio leitor.");
+            }
+            return sincronizacoes.save(sync);
+        }
+
         client.removerFoto(dispositivo, face.getDeviceUserId());
         client.revogarAcesso(dispositivo, face.getDeviceUserId());
-
-        AccFaceSync sync = obterOuCriarSync(tenantId, face.getId(), dispositivo.getId());
-        sync.setStatus(StatusFaceSync.REMOVIDA);
-        sync.setSincronizadoEm(null);
-        sync.setTentativas(0);
-        sync.setFotoHash(null);
-        sync.setCodigoErro(null);
-        sync.setDetalhe(null);
+        marcarRemovida(sync);
         return sincronizacoes.save(sync);
     }
 
@@ -308,6 +336,7 @@ public class FaceService {
                         HttpStatus.NOT_FOUND, "Face não encontrada."));
 
         List<String> equipamentosComFalha = new ArrayList<>();
+        List<String> equipamentosPendentes = new ArrayList<>();
         int removidos = 0;
 
         for (AccFaceSync sync : sincronizacoes.findByTenantIdAndFaceId(tenantId, faceId)) {
@@ -321,15 +350,17 @@ public class FaceService {
                 equipamentosComFalha.add("Equipamento não encontrado no cadastro");
                 continue;
             }
+            if (atendidoPeloAgente(dispositivo)) {
+                sync.setStatus(StatusFaceSync.REMOCAO_PENDENTE);
+                sync.setTentativas(0);
+                sincronizacoes.save(sync);
+                equipamentosPendentes.add(dispositivo.getNome());
+                continue;
+            }
             try {
                 client.removerFoto(dispositivo, face.getDeviceUserId());
                 client.revogarAcesso(dispositivo, face.getDeviceUserId());
-                sync.setStatus(StatusFaceSync.REMOVIDA);
-                sync.setSincronizadoEm(null);
-                sync.setTentativas(0);
-                sync.setFotoHash(null);
-                sync.setCodigoErro(null);
-                sync.setDetalhe(null);
+                marcarRemovida(sync);
                 sincronizacoes.save(sync);
                 removidos++;
             } catch (RuntimeException e) {
@@ -354,7 +385,20 @@ public class FaceService {
 
         log.info("Consentimento revogado: face={} removida de {} leitor(es), {} falha(s)",
                 faceId, removidos, equipamentosComFalha.size());
-        return new RevogacaoConsentimento(faceId, agora, removidos, equipamentosComFalha);
+        return new RevogacaoConsentimento(faceId, agora, removidos, equipamentosComFalha, equipamentosPendentes);
+    }
+
+    static boolean atendidoPeloAgente(Dispositivo d) {
+        return d.getModoSync() == ModoSync.AGENTE && d.isAtivo() && !Boolean.TRUE.equals(d.getDeleted());
+    }
+
+    public static void marcarRemovida(AccFaceSync sync) {
+        sync.setStatus(StatusFaceSync.REMOVIDA);
+        sync.setSincronizadoEm(null);
+        sync.setTentativas(0);
+        sync.setFotoHash(null);
+        sync.setCodigoErro(null);
+        sync.setDetalhe(null);
     }
 
     /**
@@ -371,6 +415,7 @@ public class FaceService {
         }
         if (sync.getSincronizadoEm() != null
                 || sync.getStatus() == StatusFaceSync.ENVIADA
+                || sync.getStatus() == StatusFaceSync.REMOCAO_PENDENTE
                 || sync.getStatus() == StatusFaceSync.ACEITA) {
             return true;
         }
@@ -383,11 +428,13 @@ public class FaceService {
 
     /**
      * @param equipamentosComFalha leitores que NAO confirmaram a remocao.
-     *        Lista vazia = o rosto saiu de todos.
+     * @param equipamentosPendentes leitores atendidos pelo agente local, que
+     *        vai tirar o rosto e confirmar. Ate' la' ele PODE estar no leitor.
      */
     public record RevogacaoConsentimento(UUID faceId, Instant revogadoEm,
                                          int removidaDeEquipamentos,
-                                         List<String> equipamentosComFalha) {
+                                         List<String> equipamentosComFalha,
+                                         List<String> equipamentosPendentes) {
     }
 
     // =================================================================
@@ -442,7 +489,7 @@ public class FaceService {
      * de exposicao sem necessidade: quem le a tela da portaria ja sabe
      * quem passou pelo painel do sistema.
      */
-    private String nomeParaEquipamento(AccFace face) {
+    public static String nomeParaEquipamento(AccFace face) {
         return face.getTitularTipo().name() + "-" + face.getDeviceUserId();
     }
 
