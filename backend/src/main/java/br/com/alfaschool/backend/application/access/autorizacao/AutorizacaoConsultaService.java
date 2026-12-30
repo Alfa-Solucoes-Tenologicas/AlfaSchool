@@ -108,13 +108,14 @@ public class AutorizacaoConsultaService implements AutorizacaoPort {
             Optional<PessoaAutorizada> pessoaOpt =
                     pessoaRepository.findByIdAndTenantIdAndDeletedFalse(pessoaAutorizadaId, tenantId);
             String cpfPessoa = pessoaOpt.map(PessoaAutorizada::getCpf).map(CpfUtils::normalizar).orElse(null);
+            String nomePessoa = pessoaOpt.map(PessoaAutorizada::getNome).orElse(null);
 
             // 1. RESTRICAO — precedencia absoluta sobre qualquer autorizacao,
             // inclusive ATIVA e permanente.
             List<Restricao> restricoes =
                     restricaoRepository.findByTenantIdAndAlunoIdAndAtivoTrueAndDeletedFalse(tenantId, alunoId);
             for (Restricao restricao : restricoes) {
-                if (restricaoAlcanca(restricao, pessoaAutorizadaId, cpfPessoa) && restricao.vigenteEm(data)) {
+                if (restricaoAlcanca(restricao, pessoaAutorizadaId, nomePessoa, cpfPessoa) && restricao.vigenteEm(data)) {
                     return Veredito.negar(MotivoNegativa.RESTRICAO_JUDICIAL, "Restricao judicial vigente");
                 }
             }
@@ -192,6 +193,42 @@ public class AutorizacaoConsultaService implements AutorizacaoPort {
         }
     }
 
+    /** Sem try/catch: a excecao sobe e quem chamou recusa a retirada (falha fechada). */
+    @Override
+    @Transactional(readOnly = true)
+    public boolean restricaoPorIdentificacao(UUID alunoId, String nome, String documento, Instant momento) {
+        UUID tenantId = ContextoAtual.tenantObrigatorio();
+        LocalDate data = momento.atZone(FUSO_ESCOLA).toLocalDate();
+        // So' um CPF de verdade serve para descartar homonimo; RG ou numero
+        // digitado errado nao pode livrar ninguem do confronto pelo nome.
+        String cpf = CpfUtils.valido(documento) ? CpfUtils.normalizar(documento) : null;
+        for (Restricao restricao : restricaoRepository
+                .findByTenantIdAndAlunoIdAndAtivoTrueAndDeletedFalse(tenantId, alunoId)) {
+            if (!restricao.vigenteEm(data)) {
+                continue;
+            }
+            if (restricaoAlcanca(restricao, null, nome, cpf)) {
+                return true;
+            }
+            // Restricao ligada ao cadastro: o nome e o CPF podem estar so' la'.
+            if (restricao.getPessoaAutorizadaId() != null) {
+                PessoaAutorizada pessoa = pessoaRepository
+                        .findByIdAndTenantIdAndDeletedFalse(restricao.getPessoaAutorizadaId(), tenantId)
+                        .orElse(null);
+                if (pessoa != null) {
+                    String cpfPessoa = CpfUtils.normalizar(pessoa.getCpf());
+                    boolean mesmoCpf = cpf != null && cpf.equals(cpfPessoa);
+                    boolean mesmoNome = normalizarNome(nome) != null
+                            && normalizarNome(nome).equals(normalizarNome(pessoa.getNome()));
+                    if (mesmoCpf || (mesmoNome && (cpf == null || cpfPessoa == null))) {
+                        return true;
+                    }
+                }
+            }
+        }
+        return false;
+    }
+
     /**
      * Quem pode retirar este aluno neste momento. Cada candidato passa pela
      * verificacao completa — nao ha atalho que pule restricao ou horario.
@@ -266,15 +303,35 @@ public class AutorizacaoConsultaService implements AutorizacaoPort {
     /**
      * A restricao alcanca a pessoa por id OU por CPF. O CPF e' o que bloqueia
      * quem ainda nao estava cadastrado quando a decisao chegou — e quem se
-     * recadastrar depois com outro registro.
+     * recadastrar depois com outro registro. Sem CPF para comparar, vale o
+     * nome completo.
      */
-    private boolean restricaoAlcanca(Restricao restricao, UUID pessoaAutorizadaId, String cpfPessoa) {
+    private boolean restricaoAlcanca(Restricao restricao, UUID pessoaAutorizadaId, String nomePessoa, String cpfPessoa) {
         if (restricao.getPessoaAutorizadaId() != null
                 && restricao.getPessoaAutorizadaId().equals(pessoaAutorizadaId)) {
             return true;
         }
         String cpfRestricao = CpfUtils.normalizar(restricao.getPessoaCpf());
-        return cpfRestricao != null && cpfRestricao.equals(cpfPessoa);
+        if (cpfRestricao != null && cpfPessoa != null) {
+            return cpfRestricao.equals(cpfPessoa);
+        }
+        // Falta CPF de um dos lados: sobra o nome. Uma medida cadastrada so'
+        // com o nome nao casava com ninguem e era aceita em silencio. Pode
+        // alcancar um homonimo — e e' o lado certo de errar: quem resolve e'
+        // a secretaria, completando o CPF, e nao a portaria entregando.
+        String nomeRestricao = normalizarNome(restricao.getPessoaNome());
+        return nomeRestricao != null && nomeRestricao.equals(normalizarNome(nomePessoa));
+    }
+
+    /** Sem acento, sem caixa e sem espaco dobrado: "José  da Silva" == "JOSE DA SILVA". */
+    static String normalizarNome(String nome) {
+        if (nome == null || nome.isBlank()) {
+            return null;
+        }
+        return java.text.Normalizer.normalize(nome.trim(), java.text.Normalizer.Form.NFD)
+                .replaceAll("\\p{M}+", "")
+                .replaceAll("\\s+", " ")
+                .toLowerCase(java.util.Locale.ROOT);
     }
 
     /**

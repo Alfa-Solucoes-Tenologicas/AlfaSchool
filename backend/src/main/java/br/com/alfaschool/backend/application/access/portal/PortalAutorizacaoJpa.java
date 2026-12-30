@@ -1,5 +1,8 @@
 package br.com.alfaschool.backend.application.access.portal;
 
+import br.com.alfaschool.backend.shared.validacao.CpfUtils;
+import org.springframework.http.HttpStatus;
+import org.springframework.web.server.ResponseStatusException;
 import br.com.alfaschool.backend.application.access.portal.dto.PortalAutorizacaoResumo;
 import br.com.alfaschool.backend.application.access.portal.dto.PortalSolicitacaoAutorizacaoRequest;
 import jakarta.persistence.EntityManager;
@@ -35,6 +38,8 @@ public class PortalAutorizacaoJpa implements PortalAutorizacaoPort {
 
     private static final Logger log = LoggerFactory.getLogger(PortalAutorizacaoJpa.class);
 
+    private static final java.time.ZoneId FUSO = java.time.ZoneId.of("America/Sao_Paulo");
+
     @PersistenceContext
     private EntityManager entityManager;
 
@@ -44,11 +49,19 @@ public class PortalAutorizacaoJpa implements PortalAutorizacaoPort {
         List<Tuple> linhas = entityManager.createNativeQuery("""
                         SELECT CAST(aut.id AS CHAR(36)) AS id,
                                pa.nome                  AS nome,
-                               aut.motivo               AS parentesco,
+                               COALESCE(pa.parentesco,
+                                        CASE WHEN aut.origem = 'PORTAL' AND aut.status = 'PENDENTE'
+                                             THEN aut.motivo END) AS parentesco,
                                pa.cpf                   AS cpf,
                                aut.status               AS status,
                                aut.origem               AS origem,
-                               aut.vigencia_fim         AS vigencia_fim
+                               aut.vigencia_fim         AS vigencia_fim,
+                               aut.vigencia_inicio      AS vigencia_inicio,
+                               aut.dias_semana          AS dias_semana,
+                               CAST(aut.hora_inicio AS CHAR(8)) AS hora_inicio,
+                               CAST(aut.hora_fim AS CHAR(8))    AS hora_fim,
+                               CASE WHEN aut.status IN ('SUSPENSA', 'REVOGADA')
+                                    THEN aut.motivo END AS motivo_escola
                         FROM acc_autorizacoes_retirada aut
                         JOIN acc_pessoas_autorizadas pa ON pa.id = aut.pessoa_autorizada_id
                         WHERE aut.tenant_id = :tenantId
@@ -70,7 +83,12 @@ public class PortalAutorizacaoJpa implements PortalAutorizacaoPort {
                     mascararDocumento(texto(t, "cpf")),
                     texto(t, "status"),
                     texto(t, "origem"),
-                    data(t, "vigencia_fim")));
+                    data(t, "vigencia_fim"),
+                    data(t, "vigencia_inicio"),
+                    texto(t, "dias_semana"),
+                    hora(t, "hora_inicio"),
+                    hora(t, "hora_fim"),
+                    texto(t, "motivo_escola")));
         }
         return saida;
     }
@@ -79,19 +97,27 @@ public class PortalAutorizacaoJpa implements PortalAutorizacaoPort {
     @Transactional
     public UUID solicitar(UUID tenantId, UUID alunoId, UUID solicitanteResponsavelId,
                           PortalSolicitacaoAutorizacaoRequest request) {
-        UUID pessoaId = UUID.randomUUID();
+        validarJanela(request);
+        String cpf = CpfUtils.valido(request.documento()) ? CpfUtils.normalizar(request.documento()) : null;
+        UUID existente = cpf == null ? null : pessoaComCpf(tenantId, cpf);
+        UUID pessoaId = existente != null ? existente : UUID.randomUUID();
         UUID autorizacaoId = UUID.randomUUID();
         Timestamp agora = Timestamp.from(Instant.now());
 
         // A pessoa nasce sem NENHUMA permissao efetiva: nao retira, nao acessa
         // o portal, nao recebe aviso. Quem concede e' a escola, na aprovacao.
-        entityManager.createNativeQuery("""
+        // responsavel_id fica NULO: ele diz que a pessoa E' aquele responsavel,
+        // e a portaria passava a ver "mae" no cartao do tio.
+        // CPF ja cadastrado reaproveita a pessoa: dois cadastros com o mesmo
+        // CPF fariam a restricao judicial acertar um e deixar o outro passar.
+        if (existente == null) {
+            entityManager.createNativeQuery("""
                         INSERT INTO acc_pessoas_autorizadas
-                            (id, tenant_id, responsavel_id, nome, cpf, telefone,
+                            (id, tenant_id, nome, parentesco, cpf, rg, telefone,
                              pode_retirar, pode_acessar_portal, recebe_notificacao,
                              ativo, created_at, updated_at, created_by, deleted)
                         VALUES
-                            (:id, :tenantId, :responsavelId, :nome, :cpf, :telefone,
+                            (:id, :tenantId, :nome, :parentesco, :cpf, :rg, :telefone,
                              FALSE, FALSE, FALSE,
                              TRUE, :agora, :agora, :responsavelId, FALSE)
                         """)
@@ -99,11 +125,14 @@ public class PortalAutorizacaoJpa implements PortalAutorizacaoPort {
                 .setParameter("tenantId", tenantId.toString())
                 .setParameter("responsavelId", solicitanteResponsavelId == null
                         ? null : solicitanteResponsavelId.toString())
-                .setParameter("nome", request.nome())
-                .setParameter("cpf", request.documento())
+                .setParameter("nome", request.nome().trim())
+                .setParameter("parentesco", request.parentesco())
+                .setParameter("cpf", cpf)
+                .setParameter("rg", cpf == null ? request.documento() : null)
                 .setParameter("telefone", request.telefone())
                 .setParameter("agora", agora)
                 .executeUpdate();
+        }
 
         // Regra 4: autorizacao temporaria EXIGE data de fim, para nunca virar
         // permanente por esquecimento. Sem data, o pedido e' de permanente — e
@@ -129,12 +158,12 @@ public class PortalAutorizacaoJpa implements PortalAutorizacaoPort {
                 .setParameter("permanente", permanente)
                 .setParameter("vigenciaInicio", permanente
                         ? null
-                        : (request.validoDe() != null ? request.validoDe() : LocalDate.now()).toString())
+                        : (request.validoDe() != null ? request.validoDe() : LocalDate.now(FUSO)).toString())
                 .setParameter("vigenciaFim", permanente ? null : request.validoAte().toString())
                 .setParameter("diasSemana", request.diasSemana())
                 .setParameter("horaInicio", request.horaInicio() == null ? null : request.horaInicio().toString())
                 .setParameter("horaFim", request.horaFim() == null ? null : request.horaFim().toString())
-                .setParameter("motivo", request.parentesco())
+                .setParameter("motivo", null)
                 .setParameter("observacao", request.justificativa())
                 .setParameter("agora", agora)
                 .setParameter("responsavelId", solicitanteResponsavelId == null
@@ -144,6 +173,43 @@ public class PortalAutorizacaoJpa implements PortalAutorizacaoPort {
         log.info("Solicitacao de autorizacao pelo portal: tenant={} aluno={} pessoa={} status=PENDENTE",
                 tenantId, alunoId, pessoaId);
         return autorizacaoId;
+    }
+
+    private UUID pessoaComCpf(UUID tenantId, String cpf) {
+        List<?> ids = entityManager.createNativeQuery("""
+                        SELECT CAST(p.id AS CHAR(36)) FROM acc_pessoas_autorizadas p
+                        WHERE p.tenant_id = :tenantId AND p.cpf = :cpf AND p.deleted = FALSE
+                        """)
+                .setParameter("tenantId", tenantId.toString())
+                .setParameter("cpf", cpf)
+                .getResultList();
+        return ids.isEmpty() ? null : UUID.fromString(ids.get(0).toString().trim());
+    }
+
+    /** As mesmas regras da secretaria: pedido impossivel nao pode ir para a fila dela. */
+    static void validarJanela(PortalSolicitacaoAutorizacaoRequest request) {
+        if (request.validoAte() == null && request.validoDe() != null) {
+            throw recusado("Informe até quando a autorização vale");
+        }
+        if (request.validoAte() != null && request.validoAte().isBefore(LocalDate.now(FUSO))) {
+            throw recusado("A data final já passou");
+        }
+        if (request.validoAte() != null && request.validoDe() != null
+                && request.validoAte().isBefore(request.validoDe())) {
+            throw recusado("A data final não pode ser anterior à inicial");
+        }
+        if (request.horaInicio() != null && request.horaFim() != null
+                && request.horaFim().isBefore(request.horaInicio())) {
+            throw recusado("A hora final não pode ser anterior à inicial");
+        }
+        if (request.diasSemana() != null && !request.diasSemana().isBlank()
+                && !request.diasSemana().matches("[1-7](,[1-7])*")) {
+            throw recusado("Dias da semana inválidos");
+        }
+    }
+
+    private static ResponseStatusException recusado(String mensagem) {
+        return new ResponseStatusException(HttpStatus.BAD_REQUEST, mensagem);
     }
 
     /**
@@ -164,6 +230,11 @@ public class PortalAutorizacaoJpa implements PortalAutorizacaoPort {
     private String texto(Tuple t, String coluna) {
         Object v = t.get(coluna);
         return v == null ? null : v.toString();
+    }
+
+    private java.time.LocalTime hora(Tuple t, String coluna) {
+        String v = texto(t, coluna);
+        return v == null ? null : java.time.LocalTime.parse(v.trim());
     }
 
     private LocalDate data(Tuple t, String coluna) {

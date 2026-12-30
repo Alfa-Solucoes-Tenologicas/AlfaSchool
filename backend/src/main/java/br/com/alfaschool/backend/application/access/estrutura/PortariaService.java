@@ -31,11 +31,10 @@ public class PortariaService {
         this.unitRepository = unitRepository;
     }
 
-    public Page<PortariaResponse> list(UUID unitId, Pageable pageable) {
+    public Page<PortariaResponse> list(UUID unitId, String q, Pageable pageable) {
         UUID tenantId = tenantObrigatorio();
-        Page<AccPortaria> pagina = unitId != null
-                ? portariaRepository.findByTenantIdAndUnitIdAndDeletedFalse(tenantId, unitId, pageable)
-                : portariaRepository.findByTenantIdAndDeletedFalse(tenantId, pageable);
+        Page<AccPortaria> pagina = portariaRepository.buscar(
+                tenantId, unitId, q == null || q.isBlank() ? null : q.trim(), pageable);
         return pagina.map(PortariaResponse::from);
     }
 

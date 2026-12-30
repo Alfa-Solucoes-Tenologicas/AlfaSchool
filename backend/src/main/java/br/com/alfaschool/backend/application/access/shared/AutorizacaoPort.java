@@ -21,6 +21,17 @@ public interface AutorizacaoPort {
     Veredito verificar(UUID alunoId, UUID pessoaAutorizadaId, Instant momento);
 
     /**
+     * Existe restricao judicial vigente que alcance quem se identificou so'
+     * por nome e documento, sem cadastro?
+     *
+     * Existe por causa da retirada manual: sem esta consulta, bastava NAO
+     * selecionar o cadastro da pessoa impedida e digitar o nome dela.
+     * Falha LANCA excecao — quem chama recusa a operacao, nunca assume que
+     * nao ha' restricao.
+     */
+    boolean restricaoPorIdentificacao(UUID alunoId, String nome, String documento, Instant momento);
+
+    /**
      * Por que a retirada foi negada.
      *
      * Existe como CODIGO, e nao so' como texto, porque quem decide o que

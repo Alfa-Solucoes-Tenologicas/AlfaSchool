@@ -29,9 +29,11 @@ export function Sidebar({ collapsed, onToggle, mobileOpen, onMobileClose }) {
   const roles = useMemo(() => user?.roles ?? [], [user]);
   const modulos = useMemo(() => user?.modulos ?? [], [user]);
 
-  const alternarSecao = useCallback((chave) => {
+  // Parte do que está na tela, e não de "aberta": os grupos que nascem
+  // fechados só abriam no segundo clique, e parecia menu quebrado.
+  const alternarSecao = useCallback((chave, abertaAgora) => {
     setSecoes((atual) => {
-      const proximo = { ...atual, [chave]: !(chave in atual ? atual[chave] : true) };
+      const proximo = { ...atual, [chave]: !abertaAgora };
       try {
         localStorage.setItem(CHAVE_SECOES, JSON.stringify(proximo));
       } catch {
@@ -124,7 +126,7 @@ export function Sidebar({ collapsed, onToggle, mobileOpen, onMobileClose }) {
                 <button
                   type="button"
                   className="sidebar-group-header"
-                  onClick={() => alternarSecao(grupo.key)}
+                  onClick={() => alternarSecao(grupo.key, aberta)}
                   aria-expanded={aberta}
                 >
                   <span className="sidebar-group-label">{grupo.label}</span>
@@ -141,7 +143,7 @@ export function Sidebar({ collapsed, onToggle, mobileOpen, onMobileClose }) {
                     const isActive =
                       item.path === "/"
                         ? location.pathname === "/"
-                        : location.pathname.startsWith(item.path);
+                        : location.pathname === item.path || location.pathname.startsWith(`${item.path}/`);
 
                     return (
                       <NavLink

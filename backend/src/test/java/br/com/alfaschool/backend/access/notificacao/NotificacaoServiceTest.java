@@ -262,4 +262,18 @@ class NotificacaoServiceTest {
         assertThat(captor.getValue().getTitularTipo())
                 .isEqualTo(br.com.alfaschool.backend.domain.access.shared.TitularTipo.AUTORIZADA);
     }
+
+    @Test
+    @DisplayName("a preferencia do evento vence a geral: quem desligou so' um aviso nao o recebe")
+    void preferenciaDoEventoVenceAGeral() {
+        var geral = TestFixtures.preferencia(TENANT, RESPONSAVEL, CanalNotificacao.EMAIL, true, Instant.now());
+        var doEvento = TestFixtures.preferencia(TENANT, RESPONSAVEL, CanalNotificacao.EMAIL, false, Instant.now());
+        doEvento.setEvento(EventoNotificacao.ENTRADA_CONFIRMADA);
+        when(preferenciaRepository.findByTenantIdAndTitularIdAndDeletedFalse(TENANT, RESPONSAVEL))
+                .thenReturn(List.of(geral, doEvento));
+
+        enfileirar("ENTRADA:evt-pref", Map.of("hora", "07:42"));
+
+        verify(envioRepository, never()).saveAndFlush(any());
+    }
 }

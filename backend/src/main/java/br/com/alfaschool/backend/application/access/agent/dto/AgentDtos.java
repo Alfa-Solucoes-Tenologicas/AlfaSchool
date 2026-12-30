@@ -1,5 +1,6 @@
 package br.com.alfaschool.backend.application.access.agent.dto;
 
+import jakarta.validation.constraints.Size;
 import br.com.alfaschool.backend.domain.access.equipamento.AccAgentTask;
 import br.com.alfaschool.backend.domain.access.equipamento.StatusAgentTask;
 import br.com.alfaschool.backend.domain.access.equipamento.TipoAgentTask;
@@ -143,8 +144,9 @@ public final class AgentDtos {
     }
 
     public record NovaCredencialRequest(
-            @NotBlank(message = "username é obrigatório.") String username,
+            @NotBlank(message = "username é obrigatório.")
+            @Size(max = 60, message = "O usuário deve ter no máximo 60 caracteres.") String username,
             UUID unitId,
-            String descricao) {
+            @Size(max = 255, message = "A descrição deve ter no máximo 255 caracteres.") String descricao) {
     }
 }

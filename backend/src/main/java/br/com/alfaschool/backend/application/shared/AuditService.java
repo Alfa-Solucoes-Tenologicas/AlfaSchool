@@ -16,6 +16,8 @@ import java.util.UUID;
 @Service
 public class AuditService {
 
+    static final String JA_AUDITADO = AuditService.class.getName() + ".jaAuditado";
+
     private final AuditLogRepository auditLogRepository;
 
     public AuditService(AuditLogRepository auditLogRepository) {
@@ -68,5 +70,10 @@ public class AuditService {
         log.setTimestamp(Instant.now());
         log.setIpAddress(ipAddress);
         auditLogRepository.save(log);
+        // Quem ja registrou com detalhe dispensa a linha generica da mesma
+        // requisicao (AuditoriaInterceptor).
+        if (RequestContextHolder.getRequestAttributes() instanceof ServletRequestAttributes attrs) {
+            attrs.getRequest().setAttribute(JA_AUDITADO, Boolean.TRUE);
+        }
     }
 }

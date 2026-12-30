@@ -72,6 +72,17 @@ public class EmailSender implements NotificacaoSender {
     }
 
     @Override
+    public String motivoSimulacao(AccNotificacaoConfig config) {
+        EmailTransport.ContaSmtp conta = contaDe(config);
+        if (conta != null && conta.utilizavel()) {
+            return null;
+        }
+        return config == null
+                ? "Nenhum servidor de e-mail ativo para esta escola. As mensagens ficam só no registro do sistema."
+                : "A configuração do canal não tem um servidor SMTP utilizável. As mensagens ficam só no registro do sistema.";
+    }
+
+    @Override
     public CanalNotificacao canal() {
         return CanalNotificacao.EMAIL;
     }

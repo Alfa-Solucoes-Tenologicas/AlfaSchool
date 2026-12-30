@@ -1,5 +1,6 @@
 package br.com.alfaschool.backend.application.access.notificacao.sender;
 
+import br.com.alfaschool.backend.domain.access.notificacao.AccNotificacaoConfig;
 import br.com.alfaschool.backend.domain.access.shared.CanalNotificacao;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.stereotype.Component;
@@ -30,6 +31,23 @@ public class WhatsAppSender implements NotificacaoSender {
         return CanalNotificacao.WHATSAPP;
     }
 
+    private WhatsAppProvider escolher(List<WhatsAppProvider> disponiveis, AccNotificacaoConfig config) {
+        String desejado = config != null ? config.getProvider() : null;
+        return disponiveis.stream()
+                .filter(p -> desejado != null && p.nome().equalsIgnoreCase(desejado))
+                .findFirst()
+                .orElse(disponiveis.get(0));
+    }
+
+    @Override
+    public String motivoSimulacao(AccNotificacaoConfig config) {
+        List<WhatsAppProvider> disponiveis = providers.stream().toList();
+        if (disponiveis.isEmpty() || !"FAKE".equals(escolher(disponiveis, config).nome())) {
+            return null;
+        }
+        return "O servidor está com o provedor de WhatsApp simulado. As mensagens ficam só no registro do sistema.";
+    }
+
     @Override
     public ResultadoEnvio enviar(EnvioRequest request) {
         List<WhatsAppProvider> disponiveis = providers.stream().toList();
@@ -39,11 +57,7 @@ public class WhatsAppSender implements NotificacaoSender {
                     "Nenhum WhatsAppProvider ativo. Configure app.access.notificacao.whatsapp.provider");
         }
 
-        String desejado = request.config() != null ? request.config().getProvider() : null;
-        WhatsAppProvider escolhido = disponiveis.stream()
-                .filter(p -> desejado != null && p.nome().equalsIgnoreCase(desejado))
-                .findFirst()
-                .orElse(disponiveis.get(0));
+        WhatsAppProvider escolhido = escolher(disponiveis, request.config());
 
         try {
             return escolhido.enviar(request);

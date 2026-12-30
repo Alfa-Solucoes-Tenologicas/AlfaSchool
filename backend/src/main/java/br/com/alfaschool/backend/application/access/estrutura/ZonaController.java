@@ -38,11 +38,12 @@ public class ZonaController {
             + "and hasAuthority('PERM_ACESSO_ESTRUTURA_GERIR')")
     public ResponseEntity<ApiResponse<Page<ZonaResponse>>> list(
             @RequestParam(required = false) UUID unitId,
+            @RequestParam(required = false) String q,
             @RequestParam(defaultValue = "0") int page,
             @RequestParam(defaultValue = "20") int size) {
         Pageable pageable = Paginacao.de(page, size, Sort.by("nome").ascending());
         return ResponseEntity.ok(ApiResponse.of(200, "Zonas listadas com sucesso",
-                zonaService.list(unitId, pageable)));
+                zonaService.list(unitId, q, pageable)));
     }
 
     @GetMapping("/{id}")

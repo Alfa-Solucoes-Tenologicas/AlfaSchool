@@ -66,7 +66,8 @@ class AutorizacaoRetiradaServiceTest {
     @BeforeEach
     void setUp() {
         service = new AutorizacaoRetiradaService(
-                autorizacaoRepository, historicoRepository, pessoaRepository, alunoRepository);
+                autorizacaoRepository, historicoRepository, pessoaRepository, alunoRepository,
+                org.mockito.Mockito.mock(br.com.alfaschool.backend.application.access.shared.NomesJdbc.class));
         TenantContext.setTenantId(TENANT);
 
         Aluno aluno = new Aluno();
@@ -328,5 +329,26 @@ class AutorizacaoRetiradaServiceTest {
         ArgumentCaptor<AutorizacaoHistorico> captor = ArgumentCaptor.forClass(AutorizacaoHistorico.class);
         verify(historicoRepository).save(captor.capture());
         return captor.getValue();
+    }
+
+    @Test
+    @DisplayName("aprovar o pedido da familia libera a retirada, e so' a retirada")
+    void aprovarPedidoDoPortalLiberaRetirada() {
+        br.com.alfaschool.backend.domain.access.autorizacao.PessoaAutorizada pedida = pessoa(PESSOA, TENANT, "52998224725", false, false);
+        pedida.setPodeRetirar(false);
+        pedida.setPodeAcessarPortal(false);
+        pedida.setRecebeNotificacao(false);
+        when(pessoaRepository.findByIdAndTenantIdAndDeletedFalse(PESSOA, TENANT)).thenReturn(Optional.of(pedida));
+        AutorizacaoRetirada pendente = AutorizacaoTestFixtures.autorizacao(
+                AUTORIZACAO, TENANT, ALUNO, PESSOA, StatusAutorizacao.PENDENTE);
+        when(autorizacaoRepository.findByIdAndTenantIdAndDeletedFalse(AUTORIZACAO, TENANT))
+                .thenReturn(Optional.of(pendente));
+        pendente.setOrigem(OrigemAutorizacao.PORTAL);
+
+        service.aprovar(AUTORIZACAO, null, IP);
+
+        assertThat(pedida.isPodeRetirar()).isTrue();
+        assertThat(pedida.isPodeAcessarPortal()).isFalse();
+        assertThat(pedida.isRecebeNotificacao()).isFalse();
     }
 }

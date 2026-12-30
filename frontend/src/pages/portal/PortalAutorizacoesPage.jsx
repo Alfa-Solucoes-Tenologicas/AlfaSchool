@@ -12,7 +12,7 @@ import "../../styles/accessCadastros.css";
 
 const PARENTESCOS = ["Mãe", "Pai", "Avó", "Avô", "Tia", "Tio", "Irmã", "Irmão", "Motorista", "Babá", "Outro"];
 
-const FORM_VAZIO = {
+const formVazio = () => ({
   nome: "",
   cpf: "",
   parentesco: "",
@@ -24,17 +24,18 @@ const FORM_VAZIO = {
   horaInicio: "",
   horaFim: "",
   observacoes: "",
-};
+});
 
 export function PortalAutorizacoesPage() {
   const [filhos, setFilhos] = useState([]);
+  const [tentativa, setTentativa] = useState(0);
   const [alunoId, setAlunoId] = useState("");
   const [itens, setItens] = useState([]);
   const [carregando, setCarregando] = useState(true);
   const [erro, setErro] = useState("");
 
   const [modalAberto, setModalAberto] = useState(false);
-  const [form, setForm] = useState(FORM_VAZIO);
+  const [form, setForm] = useState(formVazio);
   const [erros, setErros] = useState({});
   const [enviando, setEnviando] = useState(false);
   const [erroForm, setErroForm] = useState("");
@@ -42,12 +43,18 @@ export function PortalAutorizacoesPage() {
 
   useEffect(() => {
     accessApi.get("/access/portal/meus-alunos").then((r) => {
-      const lista = r.ok ? comoLista(r.data) : [];
+      if (!r.ok) {
+        setErro(r.erro);
+        setCarregando(false);
+        return;
+      }
+      setErro("");
+      const lista = comoLista(r.data);
       setFilhos(lista);
       if (lista.length > 0) setAlunoId(lista[0].alunoId || lista[0].id);
       else setCarregando(false);
     });
-  }, []);
+  }, [tentativa]);
 
   const carregar = useCallback(async () => {
     if (!alunoId) return;
@@ -79,8 +86,11 @@ export function PortalAutorizacoesPage() {
     if (!form.telefone.trim()) e.telefone = "Informe um telefone de contato.";
     if (form.temporaria && !form.vigenciaFim)
       e.vigenciaFim = "Para uma autorização temporária, informe até quando ela deve valer.";
-    if (form.vigenciaFim && form.vigenciaFim < form.vigenciaInicio)
+    if (form.temporaria && form.vigenciaFim && form.vigenciaFim < form.vigenciaInicio)
       e.vigenciaFim = "A data final não pode ser anterior à inicial.";
+    if (form.diasSemana.length === 0) e.diasSemana = "Escolha ao menos um dia.";
+    if (form.horaInicio && form.horaFim && form.horaFim <= form.horaInicio)
+      e.horaFim = "O fim deve ser depois do início.";
     setErros(e);
     return Object.keys(e).length === 0;
   };
@@ -111,7 +121,7 @@ export function PortalAutorizacoesPage() {
       return;
     }
     setModalAberto(false);
-    setForm(FORM_VAZIO);
+    setForm(formVazio());
     setFeedback({
       tipo: "sucesso",
       mensagem:
@@ -154,7 +164,14 @@ export function PortalAutorizacoesPage() {
             </div>
             <div className="form-field">
               <label className="form-label">&nbsp;</label>
-              <button className="btn btn-brand" onClick={() => setModalAberto(true)} disabled={!alunoId}>
+              <button
+                className="btn btn-brand"
+                onClick={() => {
+                  setErros({});
+                  setErroForm("");
+                  setModalAberto(true);
+                }}
+                disabled={!alunoId}>
                 <Icon name="UserPlus" size={14} /> Solicitar inclusão
               </button>
             </div>
@@ -170,7 +187,7 @@ export function PortalAutorizacoesPage() {
           icone="Users2"
           tituloVazio="Ninguém autorizado ainda"
           textoVazio="Use o botão acima para pedir a inclusão de uma pessoa."
-          onTentarNovamente={carregar}
+          onTentarNovamente={alunoId ? carregar : () => setTentativa((t) => t + 1)}
         />
       )}
 
@@ -192,13 +209,13 @@ export function PortalAutorizacoesPage() {
                 <div className="ac-kv-item">
                   <span className="ac-kv-rot">Vigência</span>
                   <span className="ac-kv-val">
-                    {formatarData(item.vigenciaInicio)} →{" "}
+                    {(item.validoDe ? formatarData(item.validoDe) : "desde a aprovação")} →{" "}
                     {item.validoAte ? formatarData(item.validoAte) : "sem prazo"}
                   </span>
                 </div>
                 <div className="ac-kv-item">
                   <span className="ac-kv-rot">Dias</span>
-                  <span className="ac-kv-val">{nomesDosDias(item.diasSemana)}</span>
+                  <span className="ac-kv-val">{item.diasSemana ? nomesDosDias(item.diasSemana) : "Todos os dias"}</span>
                 </div>
                 <div className="ac-kv-item">
                   <span className="ac-kv-rot">Horário</span>
@@ -215,9 +232,9 @@ export function PortalAutorizacoesPage() {
                   pessoa não pode retirar o aluno.
                 </p>
               )}
-              {item.status === "SUSPENSA" && item.motivoUltimaAlteracao && (
+              {["SUSPENSA", "REVOGADA"].includes(item.status) && item.motivo && (
                 <p className="ac-meta mt-3">
-                  <Icon name="Info" size={12} /> Suspensa pela escola: {item.motivoUltimaAlteracao}
+                  <Icon name="Info" size={12} /> Motivo informado pela escola: {item.motivo}
                 </p>
               )}
             </div>
@@ -305,38 +322,44 @@ export function PortalAutorizacoesPage() {
             <span>É uma autorização temporária (por alguns dias)</span>
           </label>
 
-          <div className="form-grid-2">
-            <div className="form-field">
-              <label className="form-label required" htmlFor="portalautorizacoes-vigencia-inicio">A partir de</label>
-              <input id="portalautorizacoes-vigencia-inicio"
-                className="form-input"
-                type="date"
-                value={form.vigenciaInicio}
-                onChange={campo("vigenciaInicio")}
-              />
+          {form.temporaria && (
+            <div className="form-grid-2">
+              <div className="form-field">
+                <label className="form-label required" htmlFor="portalautorizacoes-vigencia-inicio">A partir de</label>
+                <input id="portalautorizacoes-vigencia-inicio"
+                  className="form-input"
+                  type="date"
+                  value={form.vigenciaInicio}
+                  onChange={campo("vigenciaInicio")}
+                />
+              </div>
+              <div className="form-field">
+                <label className="form-label required" htmlFor="portalautorizacoes-vigencia-fim">Até</label>
+                <input id="portalautorizacoes-vigencia-fim"
+                  className={`form-input ${erros.vigenciaFim ? "error" : ""}`}
+                  type="date"
+                  value={form.vigenciaFim}
+                  onChange={campo("vigenciaFim")}
+                />
+                {erros.vigenciaFim ? (
+                  <span className="form-error">{erros.vigenciaFim}</span>
+                ) : (
+                  <span className="form-hint">
+                    Depois desta data a pessoa não pode mais retirar.
+                  </span>
+                )}
+              </div>
             </div>
-            <div className="form-field">
-              <label className={`form-label ${form.temporaria ? "required" : ""}`} htmlFor="portalautorizacoes-vigencia-fim">Até</label>
-              <input id="portalautorizacoes-vigencia-fim"
-                className={`form-input ${erros.vigenciaFim ? "error" : ""}`}
-                type="date"
-                value={form.vigenciaFim}
-                onChange={campo("vigenciaFim")}
-              />
-              {erros.vigenciaFim ? (
-                <span className="form-error">{erros.vigenciaFim}</span>
-              ) : (
-                <span className="form-hint">
-                  {form.temporaria ? "Obrigatório para autorização temporária." : "Deixe em branco para sem prazo."}
-                </span>
-              )}
-            </div>
-          </div>
+          )}
 
           <div className="form-field">
             <label className="form-label">Dias em que pode retirar</label>
             <DiasSemanaChips value={form.diasSemana} onChange={(v) => setForm((p) => ({ ...p, diasSemana: v }))} />
-            <span className="form-hint">Selecionados: {nomesDosDias(form.diasSemana)}</span>
+            {erros.diasSemana ? (
+              <span className="form-error">{erros.diasSemana}</span>
+            ) : (
+              <span className="form-hint">Selecionados: {nomesDosDias(form.diasSemana)}</span>
+            )}
           </div>
 
           <div className="form-grid-2">
@@ -347,12 +370,13 @@ export function PortalAutorizacoesPage() {
             <div className="form-field">
               <label className="form-label" htmlFor="portalautorizacoes-hora-fim">Horário — até</label>
               <input id="portalautorizacoes-hora-fim" className="form-input" type="time" value={form.horaFim} onChange={campo("horaFim")} />
+              {erros.horaFim && <span className="form-error">{erros.horaFim}</span>}
             </div>
           </div>
 
           <div className="form-field">
             <label className="form-label" htmlFor="portalautorizacoes-observacoes">Alguma observação para a escola?</label>
-            <textarea id="portalautorizacoes-observacoes" className="form-textarea" rows={2} value={form.observacoes} onChange={campo("observacoes")} />
+            <textarea id="portalautorizacoes-observacoes" className="form-textarea" rows={2} maxLength={500} value={form.observacoes} onChange={campo("observacoes")} />
           </div>
         </div>
       </Modal>

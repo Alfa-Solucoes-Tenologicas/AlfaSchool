@@ -14,4 +14,11 @@ public interface MatrizCurricularRepository extends JpaRepository<MatrizCurricul
 
     boolean existsByTenantIdAndCursoIdAndDisciplinaIdAndPeriodoAndDeletedFalse(
             UUID tenantId, UUID cursoId, UUID disciplinaId, String periodo);
+
+    boolean existsByTenantIdAndCursoIdAndDisciplinaIdAndPeriodoAndDeletedFalseAndIdNot(
+            UUID tenantId, UUID cursoId, UUID disciplinaId, String periodo, UUID id);
+
+    boolean existsByTenantIdAndCursoIdAndDeletedFalse(UUID tenantId, UUID cursoId);
+
+    boolean existsByTenantIdAndDisciplinaIdAndDeletedFalse(UUID tenantId, UUID disciplinaId);
 }

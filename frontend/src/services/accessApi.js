@@ -49,17 +49,6 @@ function mensagemHttp(status, statusText) {
   return `Erro ${status}${statusText ? `: ${statusText}` : ""}`;
 }
 
-/**
- * Heurística para "esse endpoint ainda não existe no backend".
- * O módulo de acesso está sendo construído em fatias; até o backend subir,
- * as telas precisam degradar com uma mensagem honesta em vez de quebrar.
- */
-export function pareceEndpointAusente(err) {
-  if (!err) return false;
-  if (err.status === 404 || err.status === 501) return true;
-  return /\b(404|501)\b|not found|no handler/i.test(err.message || "");
-}
-
 /* --------------------------- painel (TV) -------------------------------- */
 
 async function painelRequest(endpoint, { method = "GET", body, token } = {}) {

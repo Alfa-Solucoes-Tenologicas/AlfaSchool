@@ -8,6 +8,7 @@ import { Feedback, Aviso } from "../../components/access/Feedback";
 import { ConfirmarModal } from "../../components/access/ConfirmarModal";
 import { DIAS_SEMANA } from "../../utils/diasSemana";
 import { calcularCarga, formatarDuracao, minutosParaHora, horaParaMinutos } from "../../utils/tempo";
+import { useRefAtual } from "../../hooks/useRefAtual";
 import "../../styles/accessCadastros.css";
 
 const PAGE_SIZE = 20;
@@ -91,6 +92,7 @@ export function JornadasPage() {
     },
     [busca, filtroRegra]
   );
+  const carregarAtual = useRefAtual(carregar);
 
   useEffect(() => {
     carregar(0);
@@ -283,7 +285,7 @@ export function JornadasPage() {
               onClick={() => {
                 setBusca("");
                 setFiltroRegra("");
-                setTimeout(() => carregar(0), 0);
+                setTimeout(() => carregarAtual.current(0), 0);
               }}
             >
               Limpar

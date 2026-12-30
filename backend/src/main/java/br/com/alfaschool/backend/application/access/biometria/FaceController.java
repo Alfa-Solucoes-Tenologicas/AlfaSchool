@@ -1,5 +1,12 @@
 package br.com.alfaschool.backend.application.access.biometria;
 
+import br.com.alfaschool.backend.application.access.biometria.dto.FaceEquipamentoDto;
+import br.com.alfaschool.backend.application.access.biometria.dto.FaceResumoDto;
+import br.com.alfaschool.backend.domain.access.shared.TitularTipo;
+import br.com.alfaschool.backend.shared.web.Paginacao;
+import jakarta.validation.constraints.Size;
+import org.springframework.data.domain.Page;
+import org.springframework.web.bind.annotation.RequestParam;
 import br.com.alfaschool.backend.application.access.biometria.dto.CadastroFaceRequest;
 import br.com.alfaschool.backend.application.access.biometria.dto.FaceDto;
 import br.com.alfaschool.backend.application.access.biometria.dto.FaceSyncDto;
@@ -35,10 +42,13 @@ public class FaceController {
     private final FaceService service;
     private final AccFaceRepository faces;
     private final AccFaceSyncRepository sincronizacoes;
+    private final FaceConsultaJdbc consulta;
 
     public FaceController(FaceService service,
                           AccFaceRepository faces,
-                          AccFaceSyncRepository sincronizacoes) {
+                          AccFaceSyncRepository sincronizacoes,
+                          FaceConsultaJdbc consulta) {
+        this.consulta = consulta;
         this.service = service;
         this.faces = faces;
         this.sincronizacoes = sincronizacoes;
@@ -60,6 +70,29 @@ public class FaceController {
         List<FaceDto> lista = faces.findByTenantIdAndDeletedFalse(tenant(), pageable)
                 .getContent().stream().map(FaceDto::from).toList();
         return ResponseEntity.ok(ApiResponse.of(200, "Faces listadas.", lista));
+    }
+
+    /** Lista da tela: com o nome do titular, busca e a situacao do consentimento. */
+    @GetMapping("/paginado")
+    @PreAuthorize("isAuthenticated() and @moduloGuard.has('ACCESS') "
+            + "and hasAuthority('PERM_ACESSO_BIOMETRIA_GERIR')")
+    public ResponseEntity<ApiResponse<Page<FaceResumoDto>>> paginado(
+            @RequestParam(required = false) TitularTipo titularTipo,
+            @RequestParam(required = false) String q,
+            @RequestParam(required = false) FaceConsultaJdbc.Situacao situacao,
+            @RequestParam(defaultValue = "0") int page,
+            @RequestParam(defaultValue = "20") int size) {
+        return ResponseEntity.ok(ApiResponse.of(200, "Faces listadas.",
+                consulta.listar(tenant(), titularTipo, q, situacao, Paginacao.de(page, size))));
+    }
+
+    /** Todos os leitores da escola e a situacao deste rosto em cada um. */
+    @GetMapping("/{id}/equipamentos")
+    @PreAuthorize("isAuthenticated() and @moduloGuard.has('ACCESS') "
+            + "and hasAuthority('PERM_ACESSO_BIOMETRIA_GERIR')")
+    public ResponseEntity<ApiResponse<List<FaceEquipamentoDto>>> equipamentos(@PathVariable UUID id) {
+        return ResponseEntity.ok(ApiResponse.of(200, "Situação por equipamento.",
+                consulta.equipamentos(tenant(), id)));
     }
 
     @GetMapping("/{id}/sincronizacoes")
@@ -120,7 +153,7 @@ public class FaceController {
             + "and hasAuthority('PERM_ACESSO_BIOMETRIA_GERIR')")
     public ResponseEntity<ApiResponse<FaceService.RevogacaoConsentimento>> revogarConsentimento(
             @PathVariable UUID id,
-            @RequestBody(required = false) MotivoOpcional corpo) {
+            @Valid @RequestBody(required = false) MotivoOpcional corpo) {
         String motivo = corpo == null ? null : corpo.motivo();
         FaceService.RevogacaoConsentimento r =
                 service.revogarConsentimento(tenant(), id, ContextoAcesso.userIdOuNulo(), motivo);
@@ -133,7 +166,8 @@ public class FaceController {
         return ResponseEntity.ok(ApiResponse.of(200, mensagem, r));
     }
 
-    public record MotivoOpcional(String motivo) {
+    public record MotivoOpcional(
+            @Size(max = 255, message = "O motivo deve ter no máximo 255 caracteres.") String motivo) {
     }
 
     private UUID tenant() {

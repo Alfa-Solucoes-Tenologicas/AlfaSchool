@@ -15,9 +15,11 @@ public record RetiradaHistoricoResponse(
         OrigemTransicao origem,
         String motivo,
         String ip,
-        Instant createdAt
+        Instant createdAt,
+        /** Quem agiu. Nulo quando foi o leitor ou a TV da sala, que nao tem login. */
+        String userNome
 ) {
-    public static RetiradaHistoricoResponse from(AccRetiradaHistorico h) {
+    public static RetiradaHistoricoResponse from(AccRetiradaHistorico h, String userNome) {
         return new RetiradaHistoricoResponse(
                 h.getId(),
                 h.getStatusAnterior(),
@@ -26,6 +28,7 @@ public record RetiradaHistoricoResponse(
                 h.getOrigem(),
                 h.getMotivo(),
                 h.getIp(),
-                h.getCreatedAt());
+                h.getCreatedAt(),
+                userNome);
     }
 }

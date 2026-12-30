@@ -108,7 +108,10 @@ public class AccFaceSync {
     public String getCodigoErro() { return codigoErro; }
     public void setCodigoErro(String v) { this.codigoErro = v; }
     public String getDetalhe() { return detalhe; }
-    public void setDetalhe(String v) { this.detalhe = v; }
+    /** Recorta: mensagem longa do leitor nao pode derrubar a revogacao que a registra. */
+    public void setDetalhe(String v) {
+        this.detalhe = v == null ? null : v.substring(0, Math.min(v.length(), 255));
+    }
     public int getTentativas() { return tentativas; }
     public void setTentativas(int v) { this.tentativas = v; }
     public String getFotoHash() { return fotoHash; }

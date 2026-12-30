@@ -1,5 +1,6 @@
 package br.com.alfaschool.backend.application.access.calendario;
 
+import br.com.alfaschool.backend.shared.TenantReferencia;
 import br.com.alfaschool.backend.application.access.calendario.dto.CalendarioRequest;
 import br.com.alfaschool.backend.application.access.calendario.dto.CalendarioResponse;
 import br.com.alfaschool.backend.domain.access.calendario.AccCalendario;
@@ -23,10 +24,13 @@ public class CalendarioService {
     private final AccCalendarioRepository calendarioRepository;
     private final AccCalendarioDiaRepository diaRepository;
     private final CalendarioConsultaService consultaService;
+    private final br.com.alfaschool.backend.infrastructure.persistence.repository.UnitRepository unitRepository;
 
     public CalendarioService(AccCalendarioRepository calendarioRepository,
                              AccCalendarioDiaRepository diaRepository,
-                             CalendarioConsultaService consultaService) {
+                             CalendarioConsultaService consultaService,
+            br.com.alfaschool.backend.infrastructure.persistence.repository.UnitRepository unitRepository) {
+        this.unitRepository = unitRepository;
         this.calendarioRepository = calendarioRepository;
         this.diaRepository = diaRepository;
         this.consultaService = consultaService;
@@ -56,6 +60,7 @@ public class CalendarioService {
     @Transactional
     public CalendarioResponse create(CalendarioRequest request) {
         UUID tenantId = tenantObrigatorio();
+        TenantReferencia.exigir(unitRepository, request.unitId(), "Unidade não encontrada nesta escola.");
         boolean ativo = request.ativo() == null || request.ativo();
         if (ativo) {
             garantirUnicoAtivo(tenantId, request.unitId(), request.anoLetivo(), null);
@@ -78,6 +83,7 @@ public class CalendarioService {
         Integer anoAnterior = calendario.getAnoLetivo();
         UUID unidadeAnterior = calendario.getUnitId();
 
+        TenantReferencia.exigir(unitRepository, request.unitId(), "Unidade não encontrada nesta escola.");
         boolean ativo = request.ativo() == null || request.ativo();
         if (ativo) {
             garantirUnicoAtivo(tenantId, request.unitId(), request.anoLetivo(), calendario.getId());

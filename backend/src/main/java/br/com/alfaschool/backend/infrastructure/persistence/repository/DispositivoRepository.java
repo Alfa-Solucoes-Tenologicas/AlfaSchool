@@ -23,5 +23,14 @@ public interface DispositivoRepository extends JpaRepository<Dispositivo, UUID> 
          + "  or lower(coalesce(d.serial, '')) like lower(concat('%', :q, '%')) "
          + "  or lower(coalesce(d.ip, '')) like lower(concat('%', :q, '%')))")
     Page<Dispositivo> buscar(@Param("tenantId") UUID tenantId, @Param("q") String q, Pageable pageable);
+    @Query("select d from Dispositivo d where d.tenantId = :tenantId and d.deleted = false "
+         + "and (:portariaId is null or d.portariaId = :portariaId) "
+         + "and (:online is null or d.online = :online) "
+         + "and (:q is null or lower(d.nome) like lower(concat('%', :q, '%')) "
+         + "  or lower(coalesce(d.serial, '')) like lower(concat('%', :q, '%')) "
+         + "  or lower(coalesce(d.ip, '')) like lower(concat('%', :q, '%')))")
+    Page<Dispositivo> filtrar(@Param("tenantId") UUID tenantId, @Param("portariaId") UUID portariaId,
+                              @Param("online") Boolean online, @Param("q") String q, Pageable pageable);
+
     long countByTenantIdAndOnlineTrueAndDeletedFalse(UUID tenantId);
 }

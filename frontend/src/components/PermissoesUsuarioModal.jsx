@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { api } from "../services/api";
 import { Modal } from "./Modal";
+import { Aviso } from "./access/Feedback";
 
 const AREA_ROTULO = {
   ESCOLA: "Escola e unidades",
@@ -95,12 +96,22 @@ export function PermissoesUsuarioModal({ usuario, onClose }) {
       onClose={() => onClose(false)}
       title={`Permissões de ${usuario?.nome || usuario?.name || ""}`}
       size="lg"
+      footer={
+        <>
+          <button className="btn btn-secondary" onClick={() => onClose(false)} disabled={salvando}>
+            Cancelar
+          </button>
+          <button className="btn btn-brand" onClick={salvar} disabled={salvando || carregando || !dados}>
+            {salvando ? "Salvando…" : "Salvar permissões"}
+          </button>
+        </>
+      }
     >
-      {aviso && <div className="alert alert-error">{aviso}</div>}
+      {aviso && <Aviso tipo="erro">{aviso}</Aviso>}
 
       {carregando ? (
         <p className="empty-state">Carregando…</p>
-      ) : (
+      ) : dados && (
         <>
           <p className="form-hint">
             Perfil: <strong>{(dados?.perfis || []).join(", ") || "nenhum"}</strong>. As
@@ -137,13 +148,13 @@ export function PermissoesUsuarioModal({ usuario, onClose }) {
             ))}
           </div>
 
-          <div className="field">
-            <label className="field-label" htmlFor="motivo-permissao">
+          <div className="form-field" style={{ marginTop: 16 }}>
+            <label className="form-label" htmlFor="motivo-permissao">
               Motivo (fica registrado)
             </label>
             <input
               id="motivo-permissao"
-              className="field-input"
+              className="form-input"
               value={motivo}
               onChange={(e) => setMotivo(e.target.value)}
               placeholder="Ex.: substitui a coordenação nas férias"
@@ -151,15 +162,6 @@ export function PermissoesUsuarioModal({ usuario, onClose }) {
           </div>
         </>
       )}
-
-      <footer className="modal-actions">
-        <button className="btn btn-ghost" onClick={() => onClose(false)} disabled={salvando}>
-          Cancelar
-        </button>
-        <button className="btn btn-brand" onClick={salvar} disabled={salvando || carregando}>
-          {salvando ? "Salvando…" : "Salvar permissões"}
-        </button>
-      </footer>
     </Modal>
   );
 }

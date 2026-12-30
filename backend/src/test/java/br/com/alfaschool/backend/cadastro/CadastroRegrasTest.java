@@ -1,5 +1,7 @@
 package br.com.alfaschool.backend.cadastro;
 
+import br.com.alfaschool.backend.application.diario.MediaService;
+import br.com.alfaschool.backend.infrastructure.persistence.repository.CursoRepository;
 import br.com.alfaschool.backend.application.aluno.AlunoService;
 import br.com.alfaschool.backend.application.aluno.dto.AlunoRequest;
 import br.com.alfaschool.backend.application.matricula.MatriculaService;
@@ -52,6 +54,8 @@ class CadastroRegrasTest {
     @Mock private MatriculaRepository matriculaRepository;
     @Mock private TurmaRepository turmaRepository;
     @Mock private UnitRepository unitRepository;
+    @Mock private CursoRepository cursoRepository;
+    @Mock private MediaService mediaService;
     @Mock private FotoStorage fotoStorage;
     @Mock private FotoUrlAssinada fotoUrlAssinada;
 
@@ -61,7 +65,8 @@ class CadastroRegrasTest {
     @BeforeEach
     void setUp() {
         alunos = new AlunoService(alunoRepository, fotoStorage, fotoUrlAssinada, unitRepository);
-        matriculas = new MatriculaService(matriculaRepository, alunoRepository, turmaRepository, unitRepository);
+        matriculas = new MatriculaService(matriculaRepository, alunoRepository, turmaRepository, unitRepository,
+                cursoRepository, mediaService);
         TenantContext.setTenantId(TENANT);
         when(alunoRepository.save(any())).thenAnswer(inv -> inv.getArgument(0));
         when(matriculaRepository.save(any())).thenAnswer(inv -> inv.getArgument(0));
@@ -175,6 +180,7 @@ class CadastroRegrasTest {
         UUID id = UUID.randomUUID();
         Matricula existente = new Matricula();
         existente.setTenantId(TENANT);
+        existente.setAlunoId(ALUNO);
         existente.setTurmaId(TURMA);
         when(matriculaRepository.findById(id)).thenReturn(Optional.of(existente));
         when(matriculaRepository.existsByTenantIdAndAlunoIdAndTurmaIdAndDeletedFalseAndIdNot(

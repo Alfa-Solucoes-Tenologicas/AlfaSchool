@@ -19,7 +19,12 @@ public record PessoaAutorizadaRequest(
         @Size(max = 20) String rg,
         @Size(max = 20) String telefone,
         @Email @Size(max = 160) String email,
-        @Size(max = 255) String fotoKey,
+        /**
+         * Foto nova em data-URI/base64. Nula preserva a atual; em branco remove.
+         * A chave de storage nao entra mais pelo corpo: com ela bastava enviar a
+         * chave da foto de outra escola para receber de volta uma URL assinada.
+         */
+        String foto,
         String observacoes,
         Boolean podeRetirar,
         Boolean podeAcessarPortal,

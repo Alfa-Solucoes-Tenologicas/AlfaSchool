@@ -31,13 +31,13 @@ export function DispositivosPage() {
   const [pinging, setPinging] = useState({});
   const [pingResults, setPingResults] = useState({});
 
-  const load = useCallback(async (p = 0) => {
+  const load = useCallback(async (p = 0, termo = search, tipo = filterTipo) => {
     setLoading(true);
     setError("");
     try {
       const params = new URLSearchParams({ page: p, size: PAGE_SIZE });
-      if (search) params.set("q", search);
-      if (filterTipo) params.set("tipo", filterTipo);
+      if (termo.trim()) params.set("q", termo.trim());
+      if (tipo) params.set("tipo", tipo);
       const data = await api.get(`/dispositivos?${params}`);
       setItems(data?.content || data || []);
       setTotal(data?.totalElements ?? (data?.content ?? data ?? []).length);
@@ -75,6 +75,7 @@ export function DispositivosPage() {
         await api.post("/dispositivos", body);
       }
       setModalOpen(false);
+      setFeedback({ tipo: "sucesso", mensagem: "Dispositivo salvo." });
       load(page);
     } catch (err) {
       setFeedback({ tipo: "erro", mensagem: err.message });
@@ -142,7 +143,7 @@ export function DispositivosPage() {
       <div className="page-header">
         <div>
           <h1 className="page-title">Dispositivos</h1>
-          <p className="page-subtitle">Equipamentos e dispositivos cadastrados</p>
+          <p className="page-subtitle">Inventário de computadores, impressoras, câmeras e rede. Leitor facial e catraca ficam em Leitores de Acesso.</p>
         </div>
         <button className="btn btn-brand" onClick={openNew}>
           <Icon name="Plus" size={14} />
@@ -168,7 +169,7 @@ export function DispositivosPage() {
               <Icon name="Search" size={14} />
               Buscar
             </button>
-            <button className="btn btn-secondary" onClick={() => { setSearch(""); setFilterTipo(""); load(0); }}>
+            <button className="btn btn-secondary" onClick={() => { setSearch(""); setFilterTipo(""); load(0, "", ""); }}>
               Limpar
             </button>
           </div>

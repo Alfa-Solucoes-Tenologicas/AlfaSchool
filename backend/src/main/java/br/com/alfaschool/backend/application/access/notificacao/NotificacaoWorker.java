@@ -73,7 +73,7 @@ public class NotificacaoWorker {
     public static final int MAX_TENTATIVAS = 4;
 
     /** Janela util de um aviso de acesso. Passou disso, nao serve mais. */
-    static final Duration JANELA_UTIL = Duration.ofHours(24);
+    public static final Duration JANELA_UTIL = Duration.ofHours(24);
 
     /** Quantos envios a varredura pega por rodada. */
     private static final int LOTE = 200;

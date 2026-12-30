@@ -184,6 +184,9 @@ export function SaasLayout() {
                   <span>{user?.email}</span>
                 </div>
                 <div className="dropdown-divider" />
+                <Link className="dropdown-item" to="/saas/meu-perfil" onClick={() => setMenuAberto(false)}>
+                  <Icon name="UserCog" size={16} /> Meu Perfil
+                </Link>
                 <button className="dropdown-item danger" onClick={logout}>
                   <Icon name="LogOut" size={16} /> Sair
                 </button>

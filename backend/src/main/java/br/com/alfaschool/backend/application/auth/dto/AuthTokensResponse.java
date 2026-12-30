@@ -17,6 +17,10 @@ public record AuthTokensResponse(
          * descobrir pelo 403.
          */
         List<String> modulos,
-        boolean mustChangePassword
+        boolean mustChangePassword,
+        /** Nome de verdade: a tela saudava pelo pedaco do e-mail antes do @. */
+        String nome,
+        String email,
+        String escolaNome
 ) {
 }

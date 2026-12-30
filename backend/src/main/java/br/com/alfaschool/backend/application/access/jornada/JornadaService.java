@@ -1,5 +1,6 @@
 package br.com.alfaschool.backend.application.access.jornada;
 
+import br.com.alfaschool.backend.shared.TenantReferencia;
 import br.com.alfaschool.backend.application.access.jornada.dto.*;
 import br.com.alfaschool.backend.domain.access.jornada.AccAlunoJornada;
 import br.com.alfaschool.backend.domain.access.jornada.AccJornada;
@@ -52,6 +53,7 @@ public class JornadaService {
     private final AccAlunoJornadaRepository alunoJornadaRepository;
     private final AccJornadaExcecaoRepository excecaoRepository;
     private final MatriculaRepository matriculaRepository;
+    private final br.com.alfaschool.backend.application.access.shared.NomesJdbc nomes;
     private final br.com.alfaschool.backend.infrastructure.persistence.repository.AlunoRepository alunoRepository;
 
     public JornadaService(AccJornadaRepository jornadaRepository,
@@ -59,7 +61,9 @@ public class JornadaService {
                           AccAlunoJornadaRepository alunoJornadaRepository,
                           AccJornadaExcecaoRepository excecaoRepository,
                           MatriculaRepository matriculaRepository,
-                          br.com.alfaschool.backend.infrastructure.persistence.repository.AlunoRepository alunoRepository) {
+                          br.com.alfaschool.backend.infrastructure.persistence.repository.AlunoRepository alunoRepository,
+                          br.com.alfaschool.backend.application.access.shared.NomesJdbc nomes) {
+        this.nomes = nomes;
         this.jornadaRepository = jornadaRepository;
         this.jornadaDiaRepository = jornadaDiaRepository;
         this.alunoJornadaRepository = alunoJornadaRepository;
@@ -230,7 +234,8 @@ public class JornadaService {
         }
 
         Page<AccAlunoJornada> pagina = alunoJornadaRepository.buscarVinculos(
-                tenantId, alunoId, jornadaId, turmaId == null, alunosDaTurma, pageable);
+                tenantId, alunoId, jornadaId, turmaId == null, alunosDaTurma,
+                q == null || q.isBlank() ? null : q.trim(), pageable);
 
         var alunoIds = pagina.getContent().stream().map(AccAlunoJornada::getAlunoId)
                 .filter(java.util.Objects::nonNull).distinct().toList();
@@ -244,20 +249,20 @@ public class JornadaService {
                 : jornadaRepository.findAllById(jornadaIds).stream()
                     .collect(java.util.stream.Collectors.toMap(j -> j.getId(), j -> j.getNome()));
 
+        var turmas = nomes.turmaDosAlunos(tenantId, alunoIds);
         var linhas = pagina.getContent().stream()
                 .map(v -> AlunoJornadaResponse.from(v, alunos.get(v.getAlunoId()),
-                        jornadas.get(v.getJornadaId())))
-                .filter(r -> q == null || q.isBlank()
-                        || (r.alunoNome() != null && r.alunoNome().toLowerCase().contains(q.trim().toLowerCase())))
+                        jornadas.get(v.getJornadaId()), turmas.get(v.getAlunoId())))
                 .toList();
 
         return new org.springframework.data.domain.PageImpl<>(linhas, pageable,
-                (q == null || q.isBlank()) ? pagina.getTotalElements() : linhas.size());
+                pagina.getTotalElements());
     }
 
     @Transactional
     public AlunoJornadaResponse vincular(AlunoJornadaRequest request) {
         UUID tenantId = tenantObrigatorio();
+        TenantReferencia.exigir(alunoRepository, request.alunoId(), "Aluno não encontrado nesta escola.");
         jornadaObrigatoria(tenantId, request.jornadaId());
         validarVigencia(request.vigenciaInicio(), request.vigenciaFim());
         garantirSemSobreposicao(tenantId, request.alunoId(), request.vigenciaInicio(), request.vigenciaFim(), null);
@@ -277,6 +282,7 @@ public class JornadaService {
         UUID tenantId = tenantObrigatorio();
         AccAlunoJornada vinculo = alunoJornadaRepository.findByIdAndTenantIdAndDeletedFalse(id, tenantId)
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Vínculo não encontrado"));
+        TenantReferencia.exigir(alunoRepository, request.alunoId(), "Aluno não encontrado nesta escola.");
         jornadaObrigatoria(tenantId, request.jornadaId());
         validarVigencia(request.vigenciaInicio(), request.vigenciaFim());
         garantirSemSobreposicao(tenantId, request.alunoId(), request.vigenciaInicio(), request.vigenciaFim(), id);
@@ -315,6 +321,7 @@ public class JornadaService {
 
         for (UUID alunoId : request.alunoIds().stream().distinct().toList()) {
             try {
+                TenantReferencia.exigir(alunoRepository, alunoId, "Aluno não encontrado nesta escola.");
                 List<AccAlunoJornada> existentes = alunoJornadaRepository
                         .findByTenantIdAndAlunoIdAndDeletedFalseOrderByVigenciaInicioDesc(tenantId, alunoId);
                 List<AccAlunoJornada> aEncerrar = request.encerrarVinculoAnterior()

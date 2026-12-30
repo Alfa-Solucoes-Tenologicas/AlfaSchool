@@ -1,4 +1,4 @@
-import { Outlet, NavLink } from "react-router-dom";
+import { Link, Outlet, NavLink } from "react-router-dom";
 import { useAuth } from "../contexts/AuthContext";
 import { useTheme } from "../hooks/useTheme";
 import { Icon } from "../components/Icon";
@@ -37,7 +37,10 @@ export function PortalLayout() {
             >
               <Icon name={theme === "dark" ? "Sun" : "Moon"} size={15} />
             </button>
-            <button className="btn btn-ghost btn-sm" onClick={logout} title="Sair">
+            <Link className="btn btn-ghost btn-sm" to="/portal/meu-perfil" title="Meu perfil e senha" aria-label="Meu perfil e senha">
+              <Icon name="UserCog" size={15} />
+            </Link>
+            <button className="btn btn-ghost btn-sm" onClick={logout} title="Sair" aria-label="Sair">
               <Icon name="LogOut" size={15} />
             </button>
           </div>

@@ -1,5 +1,9 @@
 package br.com.alfaschool.backend.application.access.biometria;
 
+import br.com.alfaschool.backend.application.access.shared.NomesJdbc;
+import br.com.alfaschool.backend.domain.access.shared.TitularTipo;
+import java.util.Map;
+import java.util.Set;
 import br.com.alfaschool.backend.application.access.biometria.dto.CadastroFaceRequest;
 import br.com.alfaschool.backend.application.access.controlid.ControlIdClient;
 import br.com.alfaschool.backend.application.access.controlid.ControlIdException;
@@ -53,13 +57,16 @@ public class FaceService {
     private final FotoStorage fotos;
     private final DeviceUserIdService deviceUserIds;
     private final ControlIdClient client;
+    private final NomesJdbc nomes;
 
     public FaceService(AccFaceRepository faces,
                        AccFaceSyncRepository sincronizacoes,
                        DispositivoRepository dispositivos,
                        FotoStorage fotos,
                        DeviceUserIdService deviceUserIds,
-                       ControlIdClient client) {
+                       ControlIdClient client,
+                       NomesJdbc nomes) {
+        this.nomes = nomes;
         this.faces = faces;
         this.sincronizacoes = sincronizacoes;
         this.dispositivos = dispositivos;
@@ -74,6 +81,7 @@ public class FaceService {
 
     @Transactional
     public AccFace cadastrar(UUID tenantId, CadastroFaceRequest req) {
+        exigirTitular(tenantId, req.titularTipo(), req.titularId());
         byte[] conteudo = decodificar(req.fotoBase64());
         try {
             ImagemValidador.validar(conteudo, Long.MAX_VALUE);
@@ -95,9 +103,14 @@ public class FaceService {
             // troca o numero, senao o equipamento acumularia usuarios
             // fantasma a cada atualizacao de retrato.
             face.setDeviceUserId(deviceUserIds.proximo(tenantId));
-        } else if (face.getFotoKey() != null) {
-            fotos.remover(face.getFotoKey());
+        } else if (face.isConsentimentoObtido() && !req.consentimentoObtido()) {
+            // Desmarcar aqui deixaria o rosto dentro dos leitores com o
+            // consentimento apagado. Quem retira passa pela revogacao, que
+            // tira a face de cada equipamento.
+            throw new ResponseStatusException(HttpStatus.CONFLICT,
+                    "Este cadastro tem consentimento registrado. Para retirá-lo, use Revogar consentimento.");
         }
+        String fotoAnterior = nova ? null : face.getFotoKey();
 
         String chave;
         try {
@@ -109,8 +122,20 @@ public class FaceService {
         face.setAtivo(true);
         face.setBaseLegal(req.baseLegal());
         face.setConsentimentoObtido(req.consentimentoObtido());
-        if (req.consentimentoObtido() && face.getConsentimentoEm() == null) {
+        if (req.consentimentoObtido()
+                && (face.getConsentimentoEm() == null || face.getConsentimentoRevogadoEm() != null)) {
+            // Consentimento dado de novo depois de uma revogacao vale a
+            // partir de agora. Sem limpar a revogacao, a familia que voltou
+            // atras ficava bloqueada para sempre.
+            if (face.getConsentimentoRevogadoEm() != null) {
+                log.info("Novo consentimento para a face {} apos revogacao em {} por {} ({})",
+                        face.getId(), face.getConsentimentoRevogadoEm(),
+                        face.getConsentimentoRevogadoPor(), face.getConsentimentoRevogadoMotivo());
+            }
             face.setConsentimentoEm(Instant.now());
+            face.setConsentimentoRevogadoEm(null);
+            face.setConsentimentoRevogadoPor(null);
+            face.setConsentimentoRevogadoMotivo(null);
         }
         face.setConsentimentoVersao(req.consentimentoVersao());
         face.setConsentimentoOrigem(req.consentimentoOrigem());
@@ -129,7 +154,27 @@ public class FaceService {
             sincronizacoes.save(s);
         });
 
+        // So' agora: apagar antes de gravar a nova deixava o cadastro
+        // apontando para um arquivo que nao existia mais se a nova falhasse.
+        if (fotoAnterior != null && !fotoAnterior.equals(chave)) {
+            fotos.remover(fotoAnterior);
+        }
         return salva;
+    }
+
+    /** O nome do titular vai para a tela: id de outra escola nao pode entrar. */
+    private void exigirTitular(UUID tenantId, TitularTipo tipo, UUID titularId) {
+        List<UUID> ids = List.of(titularId);
+        Map<UUID, String> achado = switch (tipo) {
+            case ALUNO -> nomes.alunos(tenantId, ids);
+            case RESPONSAVEL -> nomes.responsaveis(tenantId, ids);
+            case AUTORIZADA -> nomes.pessoasAutorizadas(tenantId, ids);
+            case COLABORADOR -> nomes.usuarios(tenantId, ids);
+            default -> Map.of();
+        };
+        if (!achado.containsKey(titularId)) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Titular inválido.");
+        }
     }
 
     // =================================================================
@@ -145,7 +190,7 @@ public class FaceService {
      *         SEM_CONSENTIMENTO: auditoria de LGPD precisa ver que o
      *         sistema barrou, nao apenas que nada aconteceu.
      */
-    @Transactional
+    @Transactional(noRollbackFor = ExportacaoBiometriaBloqueadaException.class)
     public AccFaceSync sincronizar(UUID tenantId, UUID faceId, UUID dispositivoId) {
         AccFace face = faces.findByIdAndTenantIdAndDeletedFalse(faceId, tenantId)
                 .orElseThrow(() -> new ResponseStatusException(
@@ -227,6 +272,8 @@ public class FaceService {
 
         AccFaceSync sync = obterOuCriarSync(tenantId, face.getId(), dispositivo.getId());
         sync.setStatus(StatusFaceSync.REMOVIDA);
+        sync.setSincronizadoEm(null);
+        sync.setTentativas(0);
         sync.setFotoHash(null);
         sync.setCodigoErro(null);
         sync.setDetalhe(null);
@@ -264,22 +311,22 @@ public class FaceService {
         int removidos = 0;
 
         for (AccFaceSync sync : sincronizacoes.findByTenantIdAndFaceId(tenantId, faceId)) {
-            // ENVIADA e ACEITA: o rosto chegou ao leitor. RECUSADA e
-            // PENDENTE nunca foram gravados, e REMOVIDA ja saiu.
-            if (sync.getStatus() != StatusFaceSync.ENVIADA
-                    && sync.getStatus() != StatusFaceSync.ACEITA) {
+            if (!podeEstarNoLeitor(sync)) {
                 continue;
             }
             Dispositivo dispositivo = dispositivos.findById(sync.getDispositivoId())
                     .filter(d -> tenantId.equals(d.getTenantId()))
                     .orElse(null);
             if (dispositivo == null) {
+                equipamentosComFalha.add("Equipamento não encontrado no cadastro");
                 continue;
             }
             try {
                 client.removerFoto(dispositivo, face.getDeviceUserId());
                 client.revogarAcesso(dispositivo, face.getDeviceUserId());
                 sync.setStatus(StatusFaceSync.REMOVIDA);
+                sync.setSincronizadoEm(null);
+                sync.setTentativas(0);
                 sync.setFotoHash(null);
                 sync.setCodigoErro(null);
                 sync.setDetalhe(null);
@@ -309,6 +356,30 @@ public class FaceService {
                 faceId, removidos, equipamentosComFalha.size());
         return new RevogacaoConsentimento(faceId, agora, removidos, equipamentosComFalha);
     }
+
+    /**
+     * O rosto PODE estar dentro deste leitor? Na duvida, sim.
+     *
+     * Olhar so' o status atual nao basta: trocar a foto devolve a linha para
+     * PENDENTE com a imagem antiga ainda gravada no equipamento, e uma foto
+     * nova recusada vira RECUSADA nas mesmas condicoes. Revogar pulando estes
+     * casos deixava o rosto da crianca na catraca.
+     */
+    private static boolean podeEstarNoLeitor(AccFaceSync sync) {
+        if (sync.getStatus() == StatusFaceSync.REMOVIDA) {
+            return false;
+        }
+        if (sync.getSincronizadoEm() != null
+                || sync.getStatus() == StatusFaceSync.ENVIADA
+                || sync.getStatus() == StatusFaceSync.ACEITA) {
+            return true;
+        }
+        // Barrada aqui dentro, por falta de consentimento: nunca saiu.
+        return sync.getTentativas() > 0 && !BLOQUEIOS.contains(String.valueOf(sync.getCodigoErro()));
+    }
+
+    private static final Set<String> BLOQUEIOS =
+            Set.of("SEM_BASE_LEGAL", "SEM_CONSENTIMENTO", "CONSENTIMENTO_REVOGADO", "FACE_INATIVA");
 
     /**
      * @param equipamentosComFalha leitores que NAO confirmaram a remocao.

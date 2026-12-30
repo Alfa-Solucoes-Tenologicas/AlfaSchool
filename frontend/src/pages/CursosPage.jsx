@@ -1,127 +1,176 @@
-import { useState, useEffect, useCallback } from "react";
+import { useState } from "react";
 import { api } from "../services/api";
+import { useLista, useTextoAtrasado } from "../hooks/useLista";
+import { usePermissao } from "../hooks/usePermissao";
 import { Modal } from "../components/Modal";
 import { Pagination } from "../components/Pagination";
 import { Icon } from "../components/Icon";
 import { Feedback } from "../components/access/Feedback";
-
-const PAGE_SIZE = 20;
+import { LinhasEstado } from "../components/access/EstadoLista";
+import { CampoForm } from "../components/diario/CampoForm";
+import { ExcluirModal } from "../components/diario/ExcluirModal";
+import { canonico, comAtual, numeroOuNulo } from "../components/diario/vocabulario";
 
 const MODALIDADES = ["Presencial", "EAD", "Híbrido"];
-const NIVEIS = ["Fundamental", "Médio", "Técnico", "Superior", "Pós-graduação", "Extensão"];
+const MODALIDADE_BADGE = { Presencial: "badge-success", EAD: "badge-info", Híbrido: "badge-warning" };
+// O nível escolhe a regra de aprovação no servidor; sem "Infantil" aqui, a
+// regra de conceitos da educação infantil nunca era usada.
+const NIVEIS = ["Infantil", "Fundamental", "Médio", "Técnico", "Superior", "Pós-graduação", "Extensão"];
 const TIPOS = ["Regular", "Técnico", "Livre", "Profissionalizante", "Preparatório", "Extensão"];
 
-const EMPTY_FORM = {
-  nome: "", codigo: "", modalidade: "Presencial", nivel: "Médio", tipo: "",
-  cargaHoraria: "", duracaoMeses: "", descricao: "",
-  idadeMinima: "", idadeMaxima: "", precoBase: "",
-  notaMinimaAprovacao: "5.0", frequenciaMinimaAprovacao: "75.0",
-  ativo: true,
-};
+function CursoModal({ curso, onFechar, onSalvo }) {
+  const [form, setForm] = useState({
+    nome: curso?.nome || "",
+    codigo: curso?.codigo || "",
+    modalidade: curso ? canonico(MODALIDADES, curso.modalidade) : "Presencial",
+    nivel: curso ? canonico(NIVEIS, curso.nivel) : "",
+    tipo: canonico(TIPOS, curso?.tipo),
+    cargaHoraria: curso?.cargaHoraria ?? "",
+    duracaoMeses: curso?.duracaoMeses ?? "",
+    descricao: curso?.descricao || "",
+    idadeMinima: curso?.idadeMinima ?? "",
+    idadeMaxima: curso?.idadeMaxima ?? "",
+    precoBase: curso?.precoBase ?? "",
+    notaMinimaAprovacao: curso?.notaMinimaAprovacao ?? "",
+    frequenciaMinimaAprovacao: curso?.frequenciaMinimaAprovacao ?? "",
+    ativo: curso ? curso.ativo !== false : true,
+  });
+  const [erros, setErros] = useState({});
+  const [erro, setErro] = useState("");
+  const [salvando, setSalvando] = useState(false);
+
+  const mudar = (campo) => (e) => {
+    const v = e.target.type === "checkbox" ? e.target.checked : e.target.value;
+    setForm((f) => ({ ...f, [campo]: v }));
+    setErros((x) => ({ ...x, [campo]: "" }));
+  };
+
+  const salvar = async () => {
+    const n = {
+      cargaHoraria: numeroOuNulo(form.cargaHoraria),
+      duracaoMeses: numeroOuNulo(form.duracaoMeses),
+      idadeMinima: numeroOuNulo(form.idadeMinima),
+      idadeMaxima: numeroOuNulo(form.idadeMaxima),
+      precoBase: numeroOuNulo(form.precoBase),
+      notaMinimaAprovacao: numeroOuNulo(form.notaMinimaAprovacao),
+      frequenciaMinimaAprovacao: numeroOuNulo(form.frequenciaMinimaAprovacao),
+    };
+    const e = {};
+    if (!form.nome.trim()) e.nome = "Informe o nome do curso.";
+    if (!form.nivel) e.nivel = "Escolha o nível: ele define a regra de aprovação.";
+    if (n.cargaHoraria !== null && !(Number.isInteger(n.cargaHoraria) && n.cargaHoraria >= 1)) e.cargaHoraria = "Use um número inteiro maior que zero.";
+    if (n.duracaoMeses !== null && !(Number.isInteger(n.duracaoMeses) && n.duracaoMeses >= 1)) e.duracaoMeses = "Use um número inteiro maior que zero.";
+    if (n.idadeMinima !== null && n.idadeMaxima !== null && n.idadeMinima > n.idadeMaxima) e.idadeMaxima = "Não pode ser menor que a idade mínima.";
+    setErros(e);
+    if (Object.keys(e).length > 0) return;
+
+    setSalvando(true);
+    setErro("");
+    const corpo = {
+      ...n,
+      nome: form.nome.trim(),
+      codigo: form.codigo.trim() || null,
+      modalidade: form.modalidade || null,
+      nivel: form.nivel,
+      tipo: form.tipo || null,
+      descricao: form.descricao.trim() || null,
+      ativo: form.ativo,
+      // A tela não mostra a unidade; sem reenviar, editar desligava o curso dela.
+      unitId: curso?.unitId ?? null,
+    };
+    try {
+      if (curso) await api.put(`/cursos/${curso.id}`, corpo);
+      else await api.post("/cursos", corpo);
+      onSalvo();
+    } catch (falha) {
+      setErro(falha.message);
+      setSalvando(false);
+    }
+  };
+
+  const numero = (campo, rotulo, extras = {}) => (
+    <CampoForm id={`cursos-${campo}`} rotulo={rotulo} erro={erros[campo]}>
+      <input id={`cursos-${campo}`} className={`form-input ${erros[campo] ? "error" : ""}`} type="number" min="0"
+        value={form[campo]} onChange={mudar(campo)} {...extras} />
+    </CampoForm>
+  );
+  const escolha = (campo, rotulo, lista, vazio, obrigatorio) => (
+    <CampoForm id={`cursos-${campo}`} rotulo={rotulo} erro={erros[campo]} obrigatorio={obrigatorio}>
+      <select id={`cursos-${campo}`} className={`form-select ${erros[campo] ? "error" : ""}`} value={form[campo]} onChange={mudar(campo)}>
+        {vazio && <option value="">{vazio}</option>}
+        {comAtual(lista, form[campo]).map((v) => <option key={v} value={v}>{v}</option>)}
+      </select>
+    </CampoForm>
+  );
+
+  return (
+    <Modal isOpen onClose={onFechar} title={curso ? "Editar curso" : "Novo curso"}
+      footer={
+        <>
+          <button className="btn btn-secondary" onClick={onFechar} disabled={salvando}>Cancelar</button>
+          <button className="btn btn-brand" onClick={salvar} disabled={salvando}>{salvando ? "Salvando..." : "Salvar"}</button>
+        </>
+      }>
+      <div className="form-grid">
+        <Feedback tipo="erro" mensagem={erro} />
+        <CampoForm id="cursos-nome" rotulo="Nome do curso" obrigatorio erro={erros.nome}>
+          <input id="cursos-nome" className={`form-input ${erros.nome ? "error" : ""}`} maxLength={160} value={form.nome} onChange={mudar("nome")} placeholder="Ex: Ensino Médio Regular" />
+        </CampoForm>
+        <div className="form-grid-2">
+          <CampoForm id="cursos-codigo" rotulo="Código">
+            <input id="cursos-codigo" className="form-input" maxLength={20} value={form.codigo} onChange={mudar("codigo")} placeholder="Ex: EMR-01" />
+          </CampoForm>
+          {escolha("tipo", "Tipo", TIPOS, "Não informado")}
+        </div>
+        <div className="form-grid-2">
+          {escolha("nivel", "Nível", NIVEIS, "Selecione", true)}
+          {escolha("modalidade", "Modalidade", MODALIDADES)}
+        </div>
+        <div className="form-grid-2">
+          {numero("cargaHoraria", "Carga horária (h)", { min: 1 })}
+          {numero("duracaoMeses", "Duração (meses)", { min: 1 })}
+        </div>
+        <div className="form-grid-2">
+          {numero("idadeMinima", "Idade mínima")}
+          {numero("idadeMaxima", "Idade máxima")}
+        </div>
+        {numero("precoBase", "Valor base (R$)", { step: "0.01" })}
+        <div className="form-grid-2">
+          {numero("notaMinimaAprovacao", "Nota mínima divulgada", { max: 10, step: "0.1" })}
+          {numero("frequenciaMinimaAprovacao", "Frequência mínima divulgada (%)", { max: 100, step: "0.1" })}
+        </div>
+        <p className="form-hint">
+          Estes dois valores são só informativos. Quem aprova ou reprova é a tela Regras de aprovação, pelo nível do curso.
+        </p>
+        <CampoForm id="cursos-descricao" rotulo="Descrição">
+          <textarea id="cursos-descricao" className="form-textarea" rows={3} value={form.descricao} onChange={mudar("descricao")} />
+        </CampoForm>
+        <label className="form-checkbox">
+          <input type="checkbox" checked={form.ativo} onChange={mudar("ativo")} />
+          <span>Curso ativo</span>
+        </label>
+      </div>
+    </Modal>
+  );
+}
 
 export function CursosPage() {
-  const [items, setItems] = useState([]);
-  const [total, setTotal] = useState(0);
-  const [page, setPage] = useState(0);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState("");
-  const [feedback, setFeedback] = useState(null);
-  const [search, setSearch] = useState("");
-  const [filterModalidade, setFilterModalidade] = useState("");
-  const [modalOpen, setModalOpen] = useState(false);
-  const [editItem, setEditItem] = useState(null);
-  const [form, setForm] = useState(EMPTY_FORM);
-  const [saving, setSaving] = useState(false);
-  const [deleteId, setDeleteId] = useState(null);
+  const { pode } = usePermissao();
+  const podeGerir = pode("CURSOS_GERIR");
+  const [busca, setBusca] = useState("");
+  const [modalidade, setModalidade] = useState("");
+  const q = useTextoAtrasado(busca);
+  const lista = useLista("/cursos", { q, modalidade });
+  const [formulario, setFormulario] = useState(null);
+  const [excluindo, setExcluindo] = useState(null);
+  const [aviso, setAviso] = useState(null);
+  const colunas = podeGerir ? 7 : 6;
 
-  const load = useCallback(async (p = 0) => {
-    setLoading(true);
-    setError("");
-    try {
-      const params = new URLSearchParams({ page: p, size: PAGE_SIZE });
-      if (search) params.set("q", search);
-      if (filterModalidade) params.set("modalidade", filterModalidade);
-      const data = await api.get(`/cursos?${params}`);
-      setItems(data?.content || data || []);
-      setTotal(data?.totalElements ?? (data?.content ?? data ?? []).length);
-      setPage(p);
-    } catch (err) {
-      setError(err.message);
-    } finally {
-      setLoading(false);
-    }
-  }, [search, filterModalidade]);
-
-  useEffect(() => { load(0); }, []);
-
-  const openNew = () => { setEditItem(null); setForm(EMPTY_FORM); setModalOpen(true); };
-
-  const openEdit = (item) => {
-    setEditItem(item);
-    setForm({
-      nome: item.nome || "",
-      codigo: item.codigo || "",
-      modalidade: item.modalidade || "Presencial",
-      nivel: item.nivel || "Médio",
-      tipo: item.tipo || "",
-      cargaHoraria: item.cargaHoraria ?? "",
-      duracaoMeses: item.duracaoMeses ?? "",
-      descricao: item.descricao || "",
-      idadeMinima: item.idadeMinima ?? "",
-      idadeMaxima: item.idadeMaxima ?? "",
-      precoBase: item.precoBase ?? "",
-      notaMinimaAprovacao: item.notaMinimaAprovacao ?? "5.0",
-      frequenciaMinimaAprovacao: item.frequenciaMinimaAprovacao ?? "75.0",
-      ativo: item.ativo !== false,
-    });
-    setModalOpen(true);
-  };
-
-  const save = async () => {
-    if (!form.nome.trim()) { setFeedback({ tipo: "alerta", mensagem: "Informe o nome." }); return; }
-    setSaving(true);
-    try {
-      const body = {
-        ...form,
-        cargaHoraria: form.cargaHoraria ? Number(form.cargaHoraria) : null,
-        duracaoMeses: form.duracaoMeses ? Number(form.duracaoMeses) : null,
-        idadeMinima: form.idadeMinima ? Number(form.idadeMinima) : null,
-        idadeMaxima: form.idadeMaxima ? Number(form.idadeMaxima) : null,
-        precoBase: form.precoBase ? Number(form.precoBase) : null,
-        notaMinimaAprovacao: form.notaMinimaAprovacao ? Number(form.notaMinimaAprovacao) : null,
-        frequenciaMinimaAprovacao: form.frequenciaMinimaAprovacao ? Number(form.frequenciaMinimaAprovacao) : null,
-      };
-      if (editItem) {
-        await api.put(`/cursos/${editItem.id}`, body);
-      } else {
-        await api.post("/cursos", body);
-      }
-      setModalOpen(false);
-      load(page);
-    } catch (err) {
-      setFeedback({ tipo: "erro", mensagem: err.message });
-    } finally {
-      setSaving(false);
-    }
-  };
-
-  const confirmDelete = async () => {
-    if (!deleteId) return;
-    try {
-      await api.delete(`/cursos/${deleteId}`);
-      setDeleteId(null);
-      load(page);
-    } catch (err) {
-      setFeedback({ tipo: "erro", mensagem: err.message });
-    }
-  };
-
-  const totalPages = Math.ceil(total / PAGE_SIZE);
-  const f = (k) => (e) => setForm((prev) => ({ ...prev, [k]: e.target.type === "checkbox" ? e.target.checked : e.target.value }));
-
-  const modalidadeBadge = (m) => {
-    const map = { "Presencial": "badge-success", "EAD": "badge-info", "Híbrido": "badge-warning" };
-    return <span className={`badge ${map[m] || "badge-secondary"}`}>{m}</span>;
+  const concluir = (mensagem) => {
+    setFormulario(null);
+    setExcluindo(null);
+    setAviso({ tipo: "sucesso", mensagem });
+    lista.recarregar();
   };
 
   return (
@@ -129,204 +178,80 @@ export function CursosPage() {
       <div className="page-header">
         <div>
           <h1 className="page-title">Cursos</h1>
-          <p className="page-subtitle">Gerencie os cursos oferecidos pelas escolas</p>
+          <p className="page-subtitle">Cursos oferecidos pela escola</p>
         </div>
-        <button className="btn btn-brand" onClick={openNew}>
-          <Icon name="Plus" size={14} />
-          Novo Curso
-        </button>
+        {podeGerir && (
+          <button className="btn btn-brand" onClick={() => setFormulario({ item: null })}>
+            <Icon name="Plus" size={14} /> Novo curso
+          </button>
+        )}
       </div>
 
       <div className="card">
         <div className="card-body">
           <div className="filter-bar">
             <div className="form-field" style={{ flex: 1 }}>
-              <input className="form-input" placeholder="Buscar por nome ou código..."
-                value={search} onChange={(e) => setSearch(e.target.value)}
-                onKeyDown={(e) => e.key === "Enter" && load(0)} />
+              <input className="form-input" type="search" aria-label="Buscar curso" placeholder="Buscar por nome ou código"
+                value={busca} onChange={(e) => setBusca(e.target.value)} />
             </div>
             <div className="form-field">
-              <select className="form-select" value={filterModalidade} onChange={(e) => { setFilterModalidade(e.target.value); }}>
+              <select className="form-select" aria-label="Modalidade" value={modalidade} onChange={(e) => setModalidade(e.target.value)}>
                 <option value="">Todas as modalidades</option>
                 {MODALIDADES.map((m) => <option key={m} value={m}>{m}</option>)}
               </select>
             </div>
-            <button className="btn btn-brand" onClick={() => load(0)}>
-              <Icon name="Filter" size={14} />
-              Filtrar
-            </button>
-            <button className="btn btn-secondary" onClick={() => { setSearch(""); setFilterModalidade(""); load(0); }}>
-              Limpar
-            </button>
+            {(busca || modalidade) && (
+              <button className="btn btn-secondary" onClick={() => { setBusca(""); setModalidade(""); }}>Limpar</button>
+            )}
           </div>
         </div>
       </div>
 
-      {error && <div className="login-error"><Icon name="AlertCircle" size={14} /> {error}</div>}
-
-      <Feedback tipo={feedback?.tipo} mensagem={feedback?.mensagem} onFechar={() => setFeedback(null)} />
+      <Feedback tipo={aviso?.tipo} mensagem={aviso?.mensagem} onFechar={() => setAviso(null)} />
 
       <div className="table-wrapper">
         <table className="data-table">
           <thead>
-            <tr>
-              <th>Nome</th>
-              <th>Código</th>
-              <th>Modalidade</th>
-              <th>Nível</th>
-              <th>Carga Horária</th>
-              <th>Status</th>
-              <th>Ações</th>
-            </tr>
+            <tr><th>Nome</th><th>Código</th><th>Modalidade</th><th>Nível</th><th>Carga horária</th><th>Status</th>{podeGerir && <th>Ações</th>}</tr>
           </thead>
           <tbody>
-            {loading ? (
-              Array.from({ length: 8 }).map((_, i) => (
-                <tr key={i}>{Array.from({ length: 7 }).map((_, j) => <td key={j}><div className="skeleton skeleton-text" /></td>)}</tr>
-              ))
-            ) : items.length === 0 ? (
-              <tr><td colSpan={7}>
-                <div className="empty-state">
-                  <div className="empty-state-icon"><Icon name="BookOpen" size={28} /></div>
-                  <h3>Nenhum curso encontrado</h3>
-                  <p>Crie o primeiro curso para começar a organizar sua grade curricular.</p>
-                </div>
-              </td></tr>
-            ) : (
-              items.map((item) => (
-                <tr key={item.id}>
-                  <td><strong>{item.nome}</strong></td>
-                  <td className="td-muted">{item.codigo || "—"}</td>
-                  <td>{modalidadeBadge(item.modalidade)}</td>
-                  <td className="td-muted">{item.nivel || "—"}</td>
-                  <td className="td-muted">
-                    {item.cargaHoraria ? `${item.cargaHoraria}h` : "—"}
-                  </td>
-                  <td>
-                    <span className={`badge ${item.ativo !== false ? "badge-success" : "badge-danger"}`}>
-                      {item.ativo !== false ? "Ativo" : "Inativo"}
-                    </span>
-                  </td>
-                  <td>
-                    <div className="td-actions">
-                      <button className="btn btn-ghost btn-sm" onClick={() => openEdit(item)} title="Editar" aria-label="Editar">
-                        <Icon name="Edit" size={13} />
-                      </button>
-                      <button className="btn btn-ghost btn-sm text-danger" onClick={() => setDeleteId(item.id)} title="Excluir" aria-label="Excluir">
-                        <Icon name="Trash" size={13} />
-                      </button>
-                    </div>
-                  </td>
+            <LinhasEstado colSpan={colunas} carregando={lista.carregando} erro={lista.erro} vazio={lista.itens.length === 0}
+              icone="BookOpen" tituloVazio="Nenhum curso encontrado"
+              textoVazio={q || modalidade ? "Nenhum curso com esses filtros." : "Cadastre o primeiro curso para criar turmas."}
+              onTentarNovamente={lista.recarregar} />
+            {!lista.carregando && !lista.erro && lista.itens.map((c) => {
+              const m = canonico(MODALIDADES, c.modalidade);
+              return (
+                <tr key={c.id}>
+                  <td><strong>{c.nome}</strong></td>
+                  <td className="td-muted">{c.codigo || "—"}</td>
+                  <td>{m ? <span className={`badge ${MODALIDADE_BADGE[m] || "badge-secondary"}`}>{m}</span> : "—"}</td>
+                  <td className="td-muted">{canonico(NIVEIS, c.nivel) || "—"}</td>
+                  <td className="td-muted">{c.cargaHoraria ? `${c.cargaHoraria}h` : "—"}</td>
+                  <td><span className={`badge ${c.ativo !== false ? "badge-success" : "badge-danger"}`}>{c.ativo !== false ? "Ativo" : "Inativo"}</span></td>
+                  {podeGerir && (
+                    <td><div className="td-actions">
+                      <button className="btn btn-ghost btn-sm" onClick={() => setFormulario({ item: c })} title="Editar" aria-label={`Editar ${c.nome}`}><Icon name="Edit" size={13} /></button>
+                      <button className="btn btn-ghost btn-sm text-danger" onClick={() => setExcluindo(c)} title="Excluir" aria-label={`Excluir ${c.nome}`}><Icon name="Trash" size={13} /></button>
+                    </div></td>
+                  )}
                 </tr>
-              ))
-            )}
+              );
+            })}
           </tbody>
         </table>
-        <Pagination page={page} totalPages={totalPages} total={total} pageSize={PAGE_SIZE} onPageChange={(p) => load(p)} />
+        <Pagination {...lista.paginacao} />
       </div>
 
-      {/* Modal */}
-      <Modal isOpen={modalOpen} onClose={() => setModalOpen(false)}
-        title={editItem ? "Editar Curso" : "Novo Curso"}
-        footer={
-          <>
-            <button className="btn btn-secondary" onClick={() => setModalOpen(false)}>Cancelar</button>
-            <button className="btn btn-brand" onClick={save} disabled={saving}>
-              {saving ? "Salvando..." : "Salvar"}
-            </button>
-          </>
-        }
-      >
-        <div className="form-grid">
-          <div className="form-field">
-            <label className="form-label required" htmlFor="cursos-nome">Nome do Curso</label>
-            <input id="cursos-nome" className="form-input" value={form.nome} onChange={f("nome")} placeholder="Ex: Ensino Médio Regular" />
-          </div>
-          <div className="form-grid-2">
-            <div className="form-field">
-              <label className="form-label" htmlFor="cursos-codigo">Código</label>
-              <input id="cursos-codigo" className="form-input" value={form.codigo} onChange={f("codigo")} placeholder="Ex: EMR-01" />
-            </div>
-            <div className="form-field">
-              <label className="form-label" htmlFor="cursos-tipo">Tipo</label>
-              <select id="cursos-tipo" className="form-select" value={form.tipo} onChange={f("tipo")}>
-                <option value="">Selecione...</option>
-                {TIPOS.map((t) => <option key={t} value={t}>{t}</option>)}
-              </select>
-            </div>
-          </div>
-          <div className="form-grid-2">
-            <div className="form-field">
-              <label className="form-label" htmlFor="cursos-modalidade">Modalidade</label>
-              <select id="cursos-modalidade" className="form-select" value={form.modalidade} onChange={f("modalidade")}>
-                {MODALIDADES.map((m) => <option key={m} value={m}>{m}</option>)}
-              </select>
-            </div>
-            <div className="form-field">
-              <label className="form-label" htmlFor="cursos-nivel">Nível</label>
-              <select id="cursos-nivel" className="form-select" value={form.nivel} onChange={f("nivel")}>
-                {NIVEIS.map((n) => <option key={n} value={n}>{n}</option>)}
-              </select>
-            </div>
-          </div>
-          <div className="form-grid-2">
-            <div className="form-field">
-              <label className="form-label" htmlFor="cursos-carga-horaria">Carga Horária (h)</label>
-              <input id="cursos-carga-horaria" className="form-input" type="number" min="1" value={form.cargaHoraria} onChange={f("cargaHoraria")} placeholder="800" />
-            </div>
-            <div className="form-field">
-              <label className="form-label" htmlFor="cursos-duracao-meses">Duração (meses)</label>
-              <input id="cursos-duracao-meses" className="form-input" type="number" min="1" value={form.duracaoMeses} onChange={f("duracaoMeses")} placeholder="12" />
-            </div>
-          </div>
-          <div className="form-grid-2">
-            <div className="form-field">
-              <label className="form-label" htmlFor="cursos-idade-minima">Idade Mínima</label>
-              <input id="cursos-idade-minima" className="form-input" type="number" min="0" value={form.idadeMinima} onChange={f("idadeMinima")} placeholder="14" />
-            </div>
-            <div className="form-field">
-              <label className="form-label" htmlFor="cursos-idade-maxima">Idade Máxima</label>
-              <input id="cursos-idade-maxima" className="form-input" type="number" min="0" value={form.idadeMaxima} onChange={f("idadeMaxima")} placeholder="18" />
-            </div>
-          </div>
-          <div className="form-grid-2">
-            <div className="form-field">
-              <label className="form-label" htmlFor="cursos-preco-base">Valor Base (R$)</label>
-              <input id="cursos-preco-base" className="form-input" type="number" min="0" step="0.01" value={form.precoBase} onChange={f("precoBase")} placeholder="0.00" />
-            </div>
-            <div className="form-field">
-              <label className="form-label" htmlFor="cursos-nota-minima-aprovacao">Nota Mínima de Aprovação</label>
-              <input id="cursos-nota-minima-aprovacao" className="form-input" type="number" min="0" max="10" step="0.1" value={form.notaMinimaAprovacao} onChange={f("notaMinimaAprovacao")} placeholder="5.0" />
-            </div>
-          </div>
-          <div className="form-grid-2">
-            <div className="form-field">
-              <label className="form-label" htmlFor="cursos-frequencia-minima-aprovacao">Frequência Mínima (%)</label>
-              <input id="cursos-frequencia-minima-aprovacao" className="form-input" type="number" min="0" max="100" step="0.1" value={form.frequenciaMinimaAprovacao} onChange={f("frequenciaMinimaAprovacao")} placeholder="75.0" />
-            </div>
-          </div>
-          <div className="form-field">
-            <label className="form-label" htmlFor="cursos-descricao">Descrição</label>
-            <textarea id="cursos-descricao" className="form-textarea" value={form.descricao} onChange={f("descricao")} rows={3} />
-          </div>
-          <label className="form-checkbox">
-            <input type="checkbox" checked={form.ativo} onChange={f("ativo")} />
-            <span>Curso ativo</span>
-          </label>
-        </div>
-      </Modal>
-
-      {/* Delete confirm */}
-      <Modal isOpen={!!deleteId} onClose={() => setDeleteId(null)} title="Confirmar Exclusão" size="sm"
-        footer={
-          <>
-            <button className="btn btn-secondary" onClick={() => setDeleteId(null)}>Cancelar</button>
-            <button className="btn btn-danger" onClick={confirmDelete}>Excluir</button>
-          </>
-        }
-      >
-        <p style={{ color: "var(--color-text)" }}>Tem certeza que deseja excluir este curso?</p>
-      </Modal>
+      {formulario && (
+        <CursoModal curso={formulario.item} onFechar={() => setFormulario(null)} onSalvo={() => concluir("Curso salvo.")} />
+      )}
+      {excluindo && (
+        <ExcluirModal caminho={`/cursos/${excluindo.id}`} titulo="Excluir este curso?"
+          onFechar={() => setExcluindo(null)} onExcluido={() => concluir("Curso excluído.")}>
+          <p><strong>{excluindo.nome}</strong> sai do cadastro. Se ainda houver turma ou matriz ligada a ele, a exclusão é recusada.</p>
+        </ExcluirModal>
+      )}
     </div>
   );
 }

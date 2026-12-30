@@ -13,6 +13,8 @@ public record PortalAlunoResumo(
         String nome,
         UUID unitId,
         String parentesco,
-        boolean autorizadoBuscar
+        boolean autorizadoBuscar,
+        String unidadeNome,
+        String turmaNome
 ) {
 }

@@ -1,5 +1,8 @@
 package br.com.alfaschool.backend.application.curso;
 
+import br.com.alfaschool.backend.infrastructure.persistence.repository.MatrizCurricularRepository;
+import br.com.alfaschool.backend.infrastructure.persistence.repository.DisciplinaRepository;
+import br.com.alfaschool.backend.infrastructure.persistence.repository.TurmaRepository;
 import br.com.alfaschool.backend.shared.TenantReferencia;
 import br.com.alfaschool.backend.infrastructure.persistence.repository.UnitRepository;
 import br.com.alfaschool.backend.application.curso.dto.CursoRequest;
@@ -21,20 +24,29 @@ public class CursoService {
 
     private final CursoRepository cursoRepository;
     private final UnitRepository unitRepository;
+    private final TurmaRepository turmaRepository;
+    private final DisciplinaRepository disciplinaRepository;
+    private final MatrizCurricularRepository matrizRepository;
 
     public CursoService(CursoRepository cursoRepository,
-                        UnitRepository unitRepository) {
+                        UnitRepository unitRepository,
+                        TurmaRepository turmaRepository,
+                        DisciplinaRepository disciplinaRepository,
+                        MatrizCurricularRepository matrizRepository) {
         this.cursoRepository = cursoRepository;
         this.unitRepository = unitRepository;
+        this.turmaRepository = turmaRepository;
+        this.disciplinaRepository = disciplinaRepository;
+        this.matrizRepository = matrizRepository;
     }
 
-    public Page<CursoResponse> list(String q, Pageable pageable) {
-        UUID tenantId = requiredTenant();
-        if (q != null && !q.isBlank()) {
-            return cursoRepository.findByTenantIdAndNomeContainingIgnoreCaseAndDeletedFalse(tenantId, q, pageable)
-                    .map(CursoResponse::from);
-        }
-        return cursoRepository.findByTenantIdAndDeletedFalse(tenantId, pageable).map(CursoResponse::from);
+    public Page<CursoResponse> list(String q, String modalidade, Pageable pageable) {
+        return cursoRepository.search(requiredTenant(), textoOuNulo(q), textoOuNulo(modalidade), pageable)
+                .map(CursoResponse::from);
+    }
+
+    private static String textoOuNulo(String v) {
+        return v == null || v.isBlank() ? null : v.trim();
     }
 
     public CursoResponse findById(UUID id) {
@@ -80,8 +92,22 @@ public class CursoService {
         Curso curso = cursoRepository.findById(id)
                 .filter(c -> tenantId.equals(c.getTenantId()) && !Boolean.TRUE.equals(c.getDeleted()))
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Curso não encontrado"));
+        // Exclusao logica nao aciona chave estrangeira: sem esta checagem o curso
+        // sumia e o boletim de todas as turmas dele passava a dar "Curso nao
+        // encontrado".
+        if (turmaRepository.existsByTenantIdAndCursoIdAndDeletedFalse(tenantId, id)) {
+            throw emUso("O curso tem turmas. Exclua as turmas antes ou apenas desative o curso.");
+        }
+        if (disciplinaRepository.existsByTenantIdAndCursoIdAndDeletedFalse(tenantId, id)
+                || matrizRepository.existsByTenantIdAndCursoIdAndDeletedFalse(tenantId, id)) {
+            throw emUso("O curso tem disciplinas ligadas a ele. Retire-as antes ou apenas desative o curso.");
+        }
         curso.setDeleted(true);
         cursoRepository.save(curso);
+    }
+
+    private static ResponseStatusException emUso(String motivo) {
+        return new ResponseStatusException(HttpStatus.CONFLICT, motivo);
     }
 
     private void applyRequest(Curso curso, CursoRequest request) {
@@ -91,10 +117,10 @@ public class CursoService {
                     "Idade mínima deve ser menor que a idade máxima");
         }
         curso.setNome(request.nome().trim());
-        curso.setCodigo(request.codigo());
+        curso.setCodigo(textoOuNulo(request.codigo()));
         curso.setDescricao(request.descricao());
         curso.setCargaHoraria(request.cargaHoraria());
-        curso.setModalidade(request.modalidade() != null ? request.modalidade() : "presencial");
+        curso.setModalidade(textoOuNulo(request.modalidade()) != null ? request.modalidade().trim() : "presencial");
         curso.setNivel(request.nivel());
         curso.setTipo(request.tipo());
         curso.setDuracaoMeses(request.duracaoMeses());

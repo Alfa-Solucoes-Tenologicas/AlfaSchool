@@ -1,12 +1,14 @@
 package br.com.alfaschool.backend.application.access.painel.dto;
 
 import br.com.alfaschool.backend.domain.access.shared.TipoPainel;
+import jakarta.validation.Valid;
 import jakarta.validation.constraints.Max;
 import jakarta.validation.constraints.Min;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Pattern;
 
+import java.util.List;
 import java.util.UUID;
 
 public record PainelRequest(
@@ -23,6 +25,12 @@ public record PainelRequest(
         @Min(value = 0, message = "Retencao nao pode ser negativa")
         @Max(value = 600, message = "Retencao maxima e de 600 segundos")
         Integer retencaoSeg,
-        Boolean ativo
+        Boolean ativo,
+        /**
+         * O que alimenta o painel. Nula nao mexe nas fontes atuais; informada,
+         * substitui todas. Painel sem fonte fica vazio na TV, por isso a tela
+         * manda painel e fontes juntos, na mesma transacao.
+         */
+        List<@Valid PainelFonteRequest> fontes
 ) {
 }

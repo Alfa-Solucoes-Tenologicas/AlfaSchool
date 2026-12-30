@@ -8,6 +8,7 @@ import br.com.alfaschool.backend.application.access.painel.dto.PainelFonteRespon
 import br.com.alfaschool.backend.application.access.painel.dto.PainelRequest;
 import br.com.alfaschool.backend.application.access.painel.dto.PainelResponse;
 import br.com.alfaschool.backend.application.access.retirada.ContextoAcesso;
+import br.com.alfaschool.backend.application.access.shared.NomesJdbc;
 import br.com.alfaschool.backend.domain.access.painel.AccPainel;
 import br.com.alfaschool.backend.domain.access.painel.AccPainelDispositivo;
 import br.com.alfaschool.backend.domain.access.painel.AccPainelFonte;
@@ -15,6 +16,10 @@ import br.com.alfaschool.backend.domain.access.shared.EscopoPainel;
 import br.com.alfaschool.backend.infrastructure.persistence.repository.AccPainelDispositivoRepository;
 import br.com.alfaschool.backend.infrastructure.persistence.repository.AccPainelFonteRepository;
 import br.com.alfaschool.backend.infrastructure.persistence.repository.AccPainelRepository;
+import br.com.alfaschool.backend.infrastructure.persistence.repository.AccPortariaRepository;
+import br.com.alfaschool.backend.infrastructure.persistence.repository.AccSalaRepository;
+import br.com.alfaschool.backend.infrastructure.persistence.repository.TurmaRepository;
+import br.com.alfaschool.backend.shared.TenantReferencia;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.http.HttpStatus;
@@ -38,11 +43,23 @@ public class PainelService {
     private final AccPainelFonteRepository fonteRepository;
     private final AccPainelDispositivoRepository dispositivoRepository;
     private final PainelTokenService tokenService;
+    private final TurmaRepository turmaRepository;
+    private final AccSalaRepository salaRepository;
+    private final AccPortariaRepository portariaRepository;
+    private final NomesJdbc nomes;
 
     public PainelService(AccPainelRepository painelRepository,
                          AccPainelFonteRepository fonteRepository,
                          AccPainelDispositivoRepository dispositivoRepository,
-                         PainelTokenService tokenService) {
+                         PainelTokenService tokenService,
+                         TurmaRepository turmaRepository,
+                         AccSalaRepository salaRepository,
+                         AccPortariaRepository portariaRepository,
+                         NomesJdbc nomes) {
+        this.turmaRepository = turmaRepository;
+        this.salaRepository = salaRepository;
+        this.portariaRepository = portariaRepository;
+        this.nomes = nomes;
         this.painelRepository = painelRepository;
         this.fonteRepository = fonteRepository;
         this.dispositivoRepository = dispositivoRepository;
@@ -58,9 +75,11 @@ public class PainelService {
      * consulta so': com um SELECT por painel, a tela de administracao de uma
      * rede com 60 telas faria 61 consultas.
      */
-    public Page<PainelResponse> listar(Pageable pageable) {
+    public Page<PainelResponse> listar(String q, Pageable pageable) {
         UUID tenantId = ContextoAcesso.tenantObrigatorio();
-        Page<AccPainel> pagina = painelRepository.findByTenantIdAndDeletedFalseOrderByNomeAsc(tenantId, pageable);
+        Page<AccPainel> pagina = q == null || q.isBlank()
+                ? painelRepository.findByTenantIdAndDeletedFalseOrderByNomeAsc(tenantId, pageable)
+                : painelRepository.buscar(tenantId, q.trim(), pageable);
         List<UUID> ids = pagina.getContent().stream().map(AccPainel::getId).toList();
         if (ids.isEmpty()) {
             return pagina.map(PainelResponse::from);
@@ -87,7 +106,9 @@ public class PainelService {
         painel.setTenantId(tenantId);
         aplicar(painel, request);
         painel.setCreatedBy(ContextoAcesso.userIdOuNulo());
-        return PainelResponse.from(painelRepository.save(painel));
+        AccPainel salvo = painelRepository.save(painel);
+        substituirFontes(tenantId, salvo, request.fontes());
+        return PainelResponse.from(salvo, fontesDe(tenantId, salvo.getId()));
     }
 
     @Transactional
@@ -100,7 +121,9 @@ public class PainelService {
         }
         aplicar(painel, request);
         painel.setUpdatedBy(ContextoAcesso.userIdOuNulo());
-        return PainelResponse.from(painelRepository.save(painel), fontesDe(tenantId, painel.getId()));
+        AccPainel salvo = painelRepository.save(painel);
+        substituirFontes(tenantId, salvo, request.fontes());
+        return PainelResponse.from(salvo, fontesDe(tenantId, salvo.getId()));
     }
 
     @Transactional
@@ -113,6 +136,9 @@ public class PainelService {
     }
 
     private void aplicar(AccPainel painel, PainelRequest request) {
+        if (nomes.unidades(ContextoAcesso.tenantObrigatorio(), List.of(request.unitId())).isEmpty()) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Unidade não encontrada nesta escola");
+        }
         painel.setUnitId(request.unitId());
         painel.setNome(request.nome());
         painel.setSlug(request.slug());
@@ -145,9 +171,31 @@ public class PainelService {
         // Fonte sem referencia so' faz sentido para a unidade inteira. Sem
         // esta trava, uma fonte SALA com referencia nula viraria "todas as
         // salas" — o oposto do que o cliente pediu.
+        return PainelFonteResponse.from(gravarFonte(tenantId, painelId, request));
+    }
+
+    private void substituirFontes(UUID tenantId, AccPainel painel, List<PainelFonteRequest> fontes) {
+        if (fontes == null) {
+            return;
+        }
+        fonteRepository.deleteAll(fonteRepository.findByTenantIdAndPainelId(tenantId, painel.getId()));
+        fonteRepository.flush();
+        fontes.stream().distinct().forEach(f -> gravarFonte(tenantId, painel.getId(), f));
+    }
+
+    private AccPainelFonte gravarFonte(UUID tenantId, UUID painelId, PainelFonteRequest request) {
         if (request.escopo() != EscopoPainel.UNIDADE && request.referenciaId() == null) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST,
                     "Informe a referencia da fonte para o escopo " + request.escopo());
+        }
+        switch (request.escopo()) {
+            case TURMA -> TenantReferencia.exigir(turmaRepository, request.referenciaId(),
+                    "Turma não encontrada nesta escola");
+            case SALA -> TenantReferencia.exigir(salaRepository, request.referenciaId(),
+                    "Sala não encontrada nesta escola");
+            case PORTARIA -> TenantReferencia.exigir(portariaRepository, request.referenciaId(),
+                    "Portaria não encontrada nesta escola");
+            case UNIDADE -> { }
         }
         AccPainelFonte fonte = new AccPainelFonte();
         fonte.setTenantId(tenantId);
@@ -156,7 +204,7 @@ public class PainelService {
         fonte.setReferenciaId(request.referenciaId());
         fonte.setCreatedAt(Instant.now());
         fonte.setUpdatedAt(Instant.now());
-        return PainelFonteResponse.from(fonteRepository.save(fonte));
+        return fonteRepository.save(fonte);
     }
 
     @Transactional

@@ -34,16 +34,24 @@ public class AgentCredencialService {
 
     private final AccAgentCredencialRepository credenciais;
     private final PasswordEncoder encoder;
+    private final br.com.alfaschool.backend.application.access.shared.NomesJdbc nomes;
 
     public AgentCredencialService(AccAgentCredencialRepository credenciais,
-                                  PasswordEncoder encoder) {
+                                  PasswordEncoder encoder,
+                                  br.com.alfaschool.backend.application.access.shared.NomesJdbc nomes) {
+        this.nomes = nomes;
         this.credenciais = credenciais;
         this.encoder = encoder;
     }
 
     @Transactional
     public AgentDtos.CredencialCriadaDto criar(UUID tenantId, AgentDtos.NovaCredencialRequest req) {
-        if (credenciais.existsByTenantIdAndUsernameAndDeletedFalse(tenantId, req.username())) {
+        String username = req.username().trim();
+        if (req.unitId() != null && !nomes.unidades(tenantId, java.util.List.of(req.unitId()))
+                .containsKey(req.unitId())) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Unidade inválida.");
+        }
+        if (credenciais.existsByTenantIdAndUsernameAndDeletedFalse(tenantId, username)) {
             throw new ResponseStatusException(HttpStatus.CONFLICT,
                     "Já existe uma credencial de agente com este usuário.");
         }
@@ -54,14 +62,14 @@ public class AgentCredencialService {
         AccAgentCredencial c = new AccAgentCredencial();
         c.setTenantId(tenantId);
         c.setUnitId(req.unitId());
-        c.setUsername(req.username());
+        c.setUsername(username);
         c.setPasswordHash(encoder.encode(senha));
         c.setDescricao(req.descricao());
         c.setAtivo(true);
         AccAgentCredencial salva = credenciais.save(c);
 
         return new AgentDtos.CredencialCriadaDto(salva.getId(), tenantId, req.unitId(),
-                req.username(), senha,
+                username, senha,
                 "Copie a senha agora: ela não será exibida novamente.");
     }
 

@@ -2,6 +2,7 @@ package br.com.alfaschool.backend.application.access.notificacao.dto;
 
 import br.com.alfaschool.backend.domain.access.shared.CanalNotificacao;
 import jakarta.validation.constraints.NotNull;
+import jakarta.validation.constraints.PositiveOrZero;
 import jakarta.validation.constraints.Size;
 
 /**
@@ -15,7 +16,7 @@ public record NotificacaoConfigRequest(
         @Size(max = 160) String remetente,
         String configJson,
         String segredo,
-        Integer limiteDiario,
+        @PositiveOrZero(message = "O limite diário não pode ser negativo") Integer limiteDiario,
         Boolean ativo
 ) {
 }

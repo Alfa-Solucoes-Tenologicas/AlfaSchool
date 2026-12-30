@@ -10,29 +10,28 @@ import br.com.alfaschool.backend.domain.diario.Media;
 import br.com.alfaschool.backend.domain.diario.SituacaoAluno;
 import br.com.alfaschool.backend.domain.disciplina.Disciplina;
 import br.com.alfaschool.backend.domain.matricula.Matricula;
+import br.com.alfaschool.backend.domain.matriz.MatrizCurricular;
 import br.com.alfaschool.backend.domain.nota.Nota;
 import br.com.alfaschool.backend.domain.turma.Turma;
 import br.com.alfaschool.backend.infrastructure.persistence.repository.*;
 import br.com.alfaschool.backend.security.filter.TenantContext;
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.server.ResponseStatusException;
 
 import java.math.BigDecimal;
 import java.math.RoundingMode;
-import java.util.ArrayList;
-import java.util.List;
-import java.util.UUID;
+import java.util.*;
+import java.util.function.Function;
+import java.util.stream.Collectors;
+import java.util.stream.Stream;
 
 /**
  * Service para geração do boletim do aluno.
  */
 @Service
 public class BoletimService {
-
-    private static final Logger log = LoggerFactory.getLogger(BoletimService.class);
 
     private final MatriculaRepository matriculaRepository;
     private final TurmaRepository turmaRepository;
@@ -42,6 +41,7 @@ public class BoletimService {
     private final MediaRepository mediaRepository;
     private final AvaliacaoRepository avaliacaoRepository;
     private final NotaRepository notaRepository;
+    private final MatrizCurricularRepository matrizCurricularRepository;
     private final MediaService mediaService;
 
     public BoletimService(
@@ -53,6 +53,7 @@ public class BoletimService {
             MediaRepository mediaRepository,
             AvaliacaoRepository avaliacaoRepository,
             NotaRepository notaRepository,
+            MatrizCurricularRepository matrizCurricularRepository,
             MediaService mediaService) {
         this.matriculaRepository = matriculaRepository;
         this.turmaRepository = turmaRepository;
@@ -62,14 +63,17 @@ public class BoletimService {
         this.mediaRepository = mediaRepository;
         this.avaliacaoRepository = avaliacaoRepository;
         this.notaRepository = notaRepository;
+        this.matrizCurricularRepository = matrizCurricularRepository;
         this.mediaService = mediaService;
     }
 
     /**
      * Gera o boletim completo de uma matrícula.
      */
-    public BoletimResponse gerarBoletim(UUID matriculaId, String periodo) {
+    @Transactional
+    public BoletimResponse gerarBoletim(UUID matriculaId, String periodoInformado) {
         UUID tenantId = requiredTenant();
+        String periodo = periodoInformado == null || periodoInformado.isBlank() ? null : periodoInformado.trim();
 
         // Buscar matrícula
         Matricula matricula = matriculaRepository.findById(matriculaId)
@@ -95,8 +99,7 @@ public class BoletimService {
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Curso não encontrado"));
 
         // Buscar disciplinas do curso
-        List<Disciplina> disciplinas = disciplinaRepository
-                .findByTenantIdAndCursoIdAndAtivaAndDeletedFalse(tenantId, curso.getId(), true);
+        List<Disciplina> disciplinas = disciplinasDoBoletim(tenantId, matricula, curso);
 
         // Buscar médias existentes ou calcular
         List<DisciplinaBoletim> disciplinasBoletim = new ArrayList<>();
@@ -108,39 +111,41 @@ public class BoletimService {
         int totalReprovados = 0;
         int totalRecuperacao = 0;
 
+        boolean ativa = "ativa".equalsIgnoreCase(matricula.getStatus());
+
         for (Disciplina disc : disciplinas) {
-            // Buscar ou calcular média
             Media media = mediaRepository
                     .findByTenantIdAndMatriculaIdAndDisciplinaIdAndPeriodoAndDeletedFalse(
                             tenantId, matriculaId, disc.getId(), periodo)
                     .orElse(null);
 
-            // Se não existe, tentar calcular
-            if (media == null) {
-                try {
-                    mediaService.calcularMedia(matriculaId, disc.getId(), periodo);
-                    media = mediaRepository
-                            .findByTenantIdAndMatriculaIdAndDisciplinaIdAndPeriodoAndDeletedFalse(
-                                    tenantId, matriculaId, disc.getId(), periodo)
-                            .orElse(null);
-                } catch (Exception e) {
-                    log.warn("Erro ao calcular média para boletim: matriculaId={}, disciplinaId={}, periodo={}",
-                            matriculaId, disc.getId(), periodo, e);
-                }
+            // Matricula ativa e' recalculada na leitura: a regra de aprovacao da
+            // escola pode ter mudado desde a ultima nota. A encerrada guarda o
+            // resultado da epoca — mudar a regra este ano nao reprova quem ja'
+            // concluiu.
+            if (media == null || ativa) {
+                mediaService.calcularMedia(matriculaId, disc.getId(), periodo);
+                media = mediaRepository
+                        .findByTenantIdAndMatriculaIdAndDisciplinaIdAndPeriodoAndDeletedFalse(
+                                tenantId, matriculaId, disc.getId(), periodo)
+                        .orElse(null);
             }
 
-            // Buscar avaliações e notas
+            // Notas da matricula (inclusive as da turma anterior, em caso de
+            // transferencia) mais as avaliacoes da turma ainda sem nota.
             List<AvaliacaoBoletim> avaliacoesBoletim = new ArrayList<>();
-            List<Avaliacao> avaliacoes = avaliacaoRepository
-                    .findByTenantIdAndTurmaIdAndDisciplinaIdAndDeletedFalse(tenantId, turma.getId(), disc.getId())
-                    .stream()
+            List<Nota> notas = notaRepository.findByMatriculaAndDisciplina(tenantId, matriculaId, disc.getId());
+            List<Avaliacao> avaliacoes = Stream.concat(
+                            avaliacaoRepository.findByTenantIdAndTurmaIdAndDisciplinaIdAndDeletedFalse(
+                                    tenantId, turma.getId(), disc.getId()).stream(),
+                            avaliacaoRepository.findAllById(
+                                    notas.stream().map(Nota::getAvaliacaoId).toList()).stream())
+                    .collect(Collectors.toMap(Avaliacao::getId, Function.identity(), (a, b) -> a, LinkedHashMap::new))
+                    .values().stream()
                     .filter(a -> periodo == null || periodo.equals(a.getPeriodo()))
+                    .sorted(Comparator.comparing(Avaliacao::getDataAvaliacao,
+                            Comparator.nullsLast(Comparator.naturalOrder())))
                     .toList();
-
-            List<UUID> avaliacaoIds = avaliacoes.stream().map(Avaliacao::getId).toList();
-            List<Nota> notas = avaliacaoIds.isEmpty()
-                    ? List.of()
-                    : notaRepository.findByMatriculaAndAvaliacoes(tenantId, matriculaId, avaliacaoIds);
 
             for (Avaliacao av : avaliacoes) {
                 Nota nota = notas.stream()
@@ -227,6 +232,37 @@ public class BoletimService {
                 situacaoGeral,
                 disciplinasBoletim
         );
+    }
+
+    /**
+     * Disciplinas do curso, mais as da matriz curricular, mais aquelas em que o
+     * aluno ja' tem nota. So' as "do curso" deixavam de fora a disciplina
+     * compartilhada entre cursos, que se liga pela matriz — e a nota lancada
+     * nela nao aparecia em boletim nenhum.
+     */
+    private List<Disciplina> disciplinasDoBoletim(UUID tenantId, Matricula matricula, Curso curso) {
+        Map<UUID, Disciplina> porId = new LinkedHashMap<>();
+        disciplinaRepository.findByTenantIdAndCursoIdAndAtivaAndDeletedFalse(tenantId, curso.getId(), true)
+                .forEach(d -> porId.put(d.getId(), d));
+
+        List<UUID> daMatriz = matrizCurricularRepository
+                .findByTenantIdAndCursoIdAndDeletedFalse(tenantId, curso.getId())
+                .stream().map(MatrizCurricular::getDisciplinaId).toList();
+        disciplinaRepository.findAllById(daMatriz).stream()
+                .filter(d -> visivel(tenantId, d) && d.isAtiva())
+                .forEach(d -> porId.putIfAbsent(d.getId(), d));
+
+        disciplinaRepository.findAllById(avaliacaoRepository.disciplinasDaMatricula(tenantId, matricula.getId()))
+                .stream().filter(d -> visivel(tenantId, d))
+                .forEach(d -> porId.putIfAbsent(d.getId(), d));
+
+        return porId.values().stream()
+                .sorted(Comparator.comparing(Disciplina::getNome, String.CASE_INSENSITIVE_ORDER))
+                .toList();
+    }
+
+    private static boolean visivel(UUID tenantId, Disciplina d) {
+        return tenantId.equals(d.getTenantId()) && !Boolean.TRUE.equals(d.getDeleted());
     }
 
     // Bug #13 fix: Incluir recuperação no cálculo de situação geral

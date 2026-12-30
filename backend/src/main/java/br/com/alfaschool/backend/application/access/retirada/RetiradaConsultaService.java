@@ -12,6 +12,12 @@ import org.springframework.jdbc.core.RowMapper;
 import org.springframework.stereotype.Service;
 import org.springframework.web.server.ResponseStatusException;
 
+import br.com.alfaschool.backend.application.access.shared.NomesJdbc;
+import br.com.alfaschool.backend.domain.access.retirada.AccRetiradaHistorico;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.PageImpl;
+import org.springframework.data.domain.Pageable;
+
 import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.sql.Timestamp;
@@ -21,6 +27,7 @@ import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.List;
+import java.util.Map;
 import java.util.UUID;
 
 /**
@@ -59,7 +66,7 @@ public class RetiradaConsultaService {
                    r.portaria_id        AS portaria_id,
                    pt.nome              AS portaria_nome,
                    r.pessoa_autorizada_id AS pessoa_autorizada_id,
-                   pa.nome              AS pessoa_nome,
+                   COALESCE(pa.nome, r.retirado_por_nome) AS pessoa_nome,
                    pa.foto_key          AS pessoa_foto_key,
                    (SELECT ar.parentesco FROM aluno_responsaveis ar
                      WHERE ar.tenant_id = r.tenant_id
@@ -87,10 +94,13 @@ public class RetiradaConsultaService {
 
     private final JdbcTemplate jdbc;
     private final AccRetiradaHistoricoRepository historicoRepository;
+    private final NomesJdbc nomes;
 
     public RetiradaConsultaService(JdbcTemplate jdbc,
                                   AccRetiradaHistoricoRepository historicoRepository,
-                                  br.com.alfaschool.backend.application.access.biometria.FotoUrlAssinada fotoUrl) {
+                                  br.com.alfaschool.backend.application.access.biometria.FotoUrlAssinada fotoUrl,
+                                  NomesJdbc nomes) {
+        this.nomes = nomes;
         this.jdbc = jdbc;
         this.historicoRepository = historicoRepository;
         this.fotoUrl = fotoUrl;
@@ -220,9 +230,14 @@ public class RetiradaConsultaService {
         if (item == null) {
             throw new ResponseStatusException(HttpStatus.NOT_FOUND, "Retirada nao encontrada");
         }
-        List<RetiradaHistoricoResponse> historico = historicoRepository
-                .findByTenantIdAndRetiradaIdOrderByCreatedAtAsc(tenantId, retiradaId)
-                .stream().map(RetiradaHistoricoResponse::from).toList();
+        List<AccRetiradaHistorico> linhas = historicoRepository
+                .findByTenantIdAndRetiradaIdOrderByCreatedAtAsc(tenantId, retiradaId);
+        Map<UUID, String> usuarios = nomes.usuarios(tenantId,
+                linhas.stream().map(AccRetiradaHistorico::getUserId).toList());
+        List<RetiradaHistoricoResponse> historico = linhas.stream()
+                .map(h -> RetiradaHistoricoResponse.from(h,
+                        h.getUserId() == null ? null : usuarios.get(h.getUserId())))
+                .toList();
         return new RetiradaDetalheResponse(item, historico);
     }
 
@@ -246,6 +261,65 @@ public class RetiradaConsultaService {
         }
         sql.append(" ORDER BY r.solicitado_em DESC ");
         return jdbc.query(sql.toString(), mapper(Instant.now()), args.toArray());
+    }
+
+    /**
+     * Historico da tela: pagina e filtra no banco. A busca por texto cobre
+     * aluno e quem levou, porque a portaria nao tem acesso ao cadastro de
+     * alunos e mesmo assim precisa responder "quem buscou o Joao ontem?".
+     */
+    public Page<RetiradaFilaItem> historicoPaginado(UUID tenantId, HistoricoFiltro filtro, Pageable pageable) {
+        StringBuilder where = new StringBuilder(" WHERE r.tenant_id = ? AND r.deleted = FALSE ");
+        List<Object> args = new ArrayList<>();
+        args.add(tenantId.toString());
+        if (filtro.alunoId() != null) {
+            where.append(" AND r.aluno_id = ? ");
+            args.add(filtro.alunoId().toString());
+        }
+        if (filtro.unitId() != null) {
+            where.append(" AND r.unit_id = ? ");
+            args.add(filtro.unitId().toString());
+        }
+        if (filtro.status() != null) {
+            where.append(" AND r.status = ? ");
+            args.add(filtro.status().name());
+        }
+        if (filtro.inicio() != null) {
+            where.append(" AND r.solicitado_em >= ? ");
+            args.add(Timestamp.from(filtro.inicio().atStartOfDay(RetiradaLookupJdbc.ZONA).toInstant()));
+        }
+        if (filtro.fim() != null) {
+            where.append(" AND r.solicitado_em < ? ");
+            args.add(Timestamp.from(filtro.fim().plusDays(1).atStartOfDay(RetiradaLookupJdbc.ZONA).toInstant()));
+        }
+        if (filtro.q() != null && !filtro.q().isBlank()) {
+            where.append(" AND (al.nome LIKE ? OR pa.nome LIKE ? OR r.retirado_por_nome LIKE ?) ");
+            String padrao = "%" + filtro.q().trim() + "%";
+            args.add(padrao);
+            args.add(padrao);
+            args.add(padrao);
+        }
+        Long total = jdbc.queryForObject("""
+                SELECT COUNT(*)
+                  FROM acc_retiradas r
+                  LEFT JOIN alunos al ON al.id = r.aluno_id
+                  LEFT JOIN acc_pessoas_autorizadas pa ON pa.id = r.pessoa_autorizada_id
+                """ + where, Long.class, args.toArray());
+        if (total == null || total == 0L) {
+            return new PageImpl<>(List.of(), pageable, 0);
+        }
+        List<Object> argsPagina = new ArrayList<>(args);
+        argsPagina.add(pageable.getPageSize());
+        argsPagina.add(pageable.getOffset());
+        List<RetiradaFilaItem> linhas = jdbc.query(
+                SELECT_BASE + where + " ORDER BY r.solicitado_em DESC, r.id LIMIT ? OFFSET ? ",
+                mapper(Instant.now()), argsPagina.toArray());
+        return new PageImpl<>(linhas, pageable, total);
+    }
+
+    /** Datas no dia letivo da escola, com o fim incluido. */
+    public record HistoricoFiltro(UUID alunoId, UUID unitId, StatusRetirada status, String q,
+                                  LocalDate inicio, LocalDate fim) {
     }
 
     /**

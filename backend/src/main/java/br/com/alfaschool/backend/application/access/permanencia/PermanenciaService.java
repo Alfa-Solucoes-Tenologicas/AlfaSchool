@@ -286,6 +286,7 @@ public class PermanenciaService implements PermanenciaPort {
     public PresencaResponse ajustarPar(AjusteParRequest request) {
         UUID tenantId = tenantObrigatorio();
         UUID operador = usuarioAtual();
+        presentesLookup.exigirAluno(tenantId, request.alunoId());
 
         AccPresenca presenca = presencaRepository
                 .findByTenantIdAndAlunoIdAndDataAndDeletedFalse(tenantId, request.alunoId(), request.data())
@@ -405,6 +406,17 @@ public class PermanenciaService implements PermanenciaPort {
                                                          Pageable pageable) {
         UUID tenantId = tenantObrigatorio();
         List<UUID> alunos = alunosDaTurma(tenantId, turmaId);
+        // O recorte por sala nao existe no banco de presenca: vem do vinculo
+        // turma-sala do dia. Entra na consulta, e nao depois dela — filtrar a
+        // pagina pronta mostrava "12 presentes" quando eram 40.
+        if (salaId != null) {
+            List<UUID> daSala = presentesLookup.alunosDaSala(tenantId, salaId, hoje());
+            List<UUID> daTurma = alunos;
+            alunos = daTurma == null ? daSala : daSala.stream().filter(daTurma::contains).toList();
+            if (alunos.isEmpty()) {
+                return Page.empty(pageable);
+            }
+        }
         boolean semFiltro = alunos == null;
         Page<AccPresenca> pagina = presencaRepository
                 .buscarAbertas(tenantId, hoje(), unitId, semFiltro, semFiltro ? List.of(ID_NULO) : alunos, pageable);
@@ -419,13 +431,10 @@ public class PermanenciaService implements PermanenciaPort {
                     return PresenteAgoraResponse.de(p, c.alunoNome(), c.turmaId(), c.turmaNome(),
                             c.salaId(), c.salaNome());
                 })
-                // O recorte por sala nao existe no banco de presenca: a sala
-                // vem do vinculo turma-sala do dia, resolvido acima.
-                .filter(r -> salaId == null || salaId.equals(r.salaId()))
                 .toList();
 
         return new org.springframework.data.domain.PageImpl<>(linhas, pageable,
-                salaId == null ? pagina.getTotalElements() : linhas.size());
+                pagina.getTotalElements());
     }
 
     public ExtratoAlunoResponse extrato(UUID alunoId, LocalDate inicio, LocalDate fim, Pageable pageable) {
@@ -447,7 +456,7 @@ public class PermanenciaService implements PermanenciaPort {
         List<AccPresencaRepository.TotaisAluno> totais = presencaRepository
                 .totalizarPorAluno(tenantId, inicio, fim, null, false, List.of(alunoId));
         TotaisAlunoResponse resumo = totais.isEmpty()
-                ? new TotaisAlunoResponse(alunoId, 0, 0, 0, 0, 0)
+                ? new TotaisAlunoResponse(alunoId, 0, 0, 0, 0, 0, null, null)
                 : TotaisAlunoResponse.from(totais.get(0));
 
         return new ExtratoAlunoResponse(alunoId, inicio, fim, dias, inconsistentes, resumo);
@@ -466,7 +475,18 @@ public class PermanenciaService implements PermanenciaPort {
                 .map(TotaisAlunoResponse::from)
                 .sorted(Comparator.comparingLong(TotaisAlunoResponse::minutosExcedente).reversed())
                 .toList();
-        return paginar(linhas, pageable);
+        Page<TotaisAlunoResponse> pagina = paginar(linhas, pageable);
+        return new org.springframework.data.domain.PageImpl<>(
+                comNomes(tenantId, pagina.getContent()), pageable, pagina.getTotalElements());
+    }
+
+    private List<TotaisAlunoResponse> comNomes(UUID tenantId, List<TotaisAlunoResponse> linhas) {
+        Map<UUID, PresentesLookupJdbc.Contexto> contextos = presentesLookup.de(
+                tenantId, linhas.stream().map(TotaisAlunoResponse::alunoId).toList(), hoje());
+        return linhas.stream().map(t -> {
+            var c = contextos.get(t.alunoId());
+            return c == null ? t : t.comNomes(c.alunoNome(), c.turmaNome());
+        }).toList();
     }
 
     public ResumoPermanenciaResponse resumo(LocalDate inicio, LocalDate fim, UUID turmaId, UUID unitId) {
@@ -480,8 +500,10 @@ public class PermanenciaService implements PermanenciaPort {
                 .map(TotaisAlunoResponse::from)
                 .sorted(Comparator.comparingLong(TotaisAlunoResponse::minutosExcedente).reversed())
                 .toList();
-        return new ResumoPermanenciaResponse(inicio, fim, turmaId, unitId, porAluno,
-                ResumoPermanenciaResponse.TotaisTurma.de(porAluno));
+        return new ResumoPermanenciaResponse(inicio, fim, turmaId, unitId, comNomes(tenantId, porAluno),
+                ResumoPermanenciaResponse.TotaisTurma.de(porAluno),
+                presencaRepository.contarInconsistentes(tenantId, inicio, fim, unitId,
+                        semFiltro, semFiltro ? List.of(ID_NULO) : alunos));
     }
 
     // ------------------------------------------------------------- fechamento
@@ -504,6 +526,8 @@ public class PermanenciaService implements PermanenciaPort {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST,
                     "Competência ainda não terminou: só é possível fechar mês encerrado");
         }
+
+        presentesLookup.exigirUnidade(tenantId, request.unitId());
 
         AccFechamento fechamento = fechamentoRepository
                 .buscarPorCompetencia(tenantId, request.unitId(), request.competencia())
@@ -534,18 +558,20 @@ public class PermanenciaService implements PermanenciaPort {
 
         log.info("Competencia {} fechada por {} ({} presencas congeladas)",
                 request.competencia(), operador, presencas.size());
-        return FechamentoResponse.from(salvo, presencas.size());
+        return resposta(salvo, presencas.size());
     }
 
     /**
      * Reabre a competencia e descongela o periodo.
      *
-     * O acc_fechamentos de V39 nao tem coluna para quem reabriu, entao o
-     * registro vai para audit_logs — sem isso, reabrir seria uma operacao
-     * que muda fatura e nao deixa rastro.
+     * Quem reabriu, quando e por que ficam na propria competencia (V60) e
+     * em audit_logs — reabrir muda fatura e nao pode passar sem rastro.
      */
     @Transactional
-    public FechamentoResponse reabrir(UUID fechamentoId) {
+    public FechamentoResponse reabrir(UUID fechamentoId, String motivo) {
+        if (motivo == null || motivo.isBlank()) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Informe o motivo da reabertura");
+        }
         UUID tenantId = tenantObrigatorio();
         UUID operador = usuarioAtual();
         AccFechamento fechamento = fechamentoRepository.findByIdAndTenantId(fechamentoId, tenantId)
@@ -563,6 +589,9 @@ public class PermanenciaService implements PermanenciaPort {
         presencaRepository.saveAll(presencas);
 
         fechamento.setStatus(AccFechamento.REABERTO);
+        fechamento.setReabertoPor(operador);
+        fechamento.setReabertoEm(Instant.now(clock));
+        fechamento.setMotivoReabertura(truncar(motivo.trim()));
         AccFechamento salvo = fechamentoRepository.save(fechamento);
 
         AuditLog auditoria = new AuditLog();
@@ -576,12 +605,32 @@ public class PermanenciaService implements PermanenciaPort {
 
         log.warn("Competencia {} REABERTA por {} ({} presencas descongeladas)",
                 fechamento.getCompetencia(), operador, presencas.size());
-        return FechamentoResponse.from(salvo, presencas.size());
+        return resposta(salvo, presencas.size());
     }
 
     public Page<FechamentoResponse> listarFechamentos(Pageable pageable) {
         UUID tenantId = tenantObrigatorio();
-        return fechamentoRepository.findByTenantId(tenantId, pageable).map(f -> FechamentoResponse.from(f, 0));
+        Page<AccFechamento> pagina = fechamentoRepository.findByTenantId(tenantId, pageable);
+        List<AccFechamento> linhas = pagina.getContent();
+        Map<UUID, String> unidades = presentesLookup.nomesDeUnidades(tenantId,
+                linhas.stream().map(AccFechamento::getUnitId).toList());
+        Map<UUID, String> usuarios = presentesLookup.nomesDeUsuarios(tenantId,
+                linhas.stream().flatMap(f -> java.util.stream.Stream.of(
+                        java.util.Optional.ofNullable(f.getFechadoPor()),
+                        java.util.Optional.ofNullable(f.getReabertoPor())))
+                        .flatMap(java.util.Optional::stream).toList());
+        return pagina.map(f -> FechamentoResponse.from(f,
+                (int) presencaRepository.contarCongeladas(tenantId, f.getDataInicio(), f.getDataFim(), f.getUnitId()),
+                unidades, usuarios));
+    }
+
+    private FechamentoResponse resposta(AccFechamento f, int presencas) {
+        return FechamentoResponse.from(f, presencas,
+                f.getUnitId() == null ? Map.of()
+                        : presentesLookup.nomesDeUnidades(f.getTenantId(), List.of(f.getUnitId())),
+                presentesLookup.nomesDeUsuarios(f.getTenantId(),
+                        java.util.stream.Stream.of(f.getFechadoPor(), f.getReabertoPor())
+                                .filter(java.util.Objects::nonNull).toList()));
     }
 
     // -------------------------------------------------------- reprocessamento

@@ -185,6 +185,103 @@ class AuthTenantIntegrationTests {
     }
 
     @Test
+    void mesmoEmailEmDuasEscolasPedeEscolhaSoComSenhaCerta() throws Exception {
+        String errada = """
+                {"email": "admin@tenant.com", "password": "outra-senha"}""";
+        mockMvc.perform(post("/api/v1/auth/login").contentType(MediaType.APPLICATION_JSON).content(errada))
+                .andExpect(status().isUnauthorized());
+
+        String certa = """
+                {"email": "admin@tenant.com", "password": "123456"}""";
+        String corpo = mockMvc.perform(post("/api/v1/auth/login").contentType(MediaType.APPLICATION_JSON).content(certa))
+                .andExpect(status().isConflict())
+                .andReturn().getResponse().getContentAsString();
+        assertThat(objectMapper.readTree(corpo).get("data")).hasSize(2);
+
+        // Senhas diferentes: a propria senha diz qual e' a escola.
+        adminB.setPassword(passwordEncoder.encode("so-na-escola-b"));
+        userRepository.save(adminB);
+        corpo = mockMvc.perform(post("/api/v1/auth/login").contentType(MediaType.APPLICATION_JSON).content(certa))
+                .andExpect(status().isOk())
+                .andReturn().getResponse().getContentAsString();
+        JsonNode data = objectMapper.readTree(corpo).get("data");
+        assertThat(data.get("tenantId").asText()).isEqualTo(tenantA.getTenantId().toString());
+        assertThat(data.get("nome").asText()).isEqualTo("Admin A");
+        assertThat(data.get("escolaNome").asText()).isEqualTo("Tenant A");
+    }
+
+    @Test
+    void trocaDeSenhaExigeAAtualELimpaAObrigacao() throws Exception {
+        adminA.setMustChangePassword(true);
+        userRepository.save(adminA);
+        String token = loginAndGetToken(tenantA.getTenantId(), "admin@tenant.com", "123456");
+
+        trocarSenha(token, "nao-e-essa", "NovaSenha@2026").andExpect(status().isBadRequest());
+        trocarSenha(token, "123456", "curta").andExpect(status().is4xxClientError());
+        trocarSenha(token, "123456", "NovaSenha@2026").andExpect(status().isOk());
+
+        UserAccount depois = userRepository.findById(adminA.getId()).orElseThrow();
+        assertThat(depois.isMustChangePassword()).isFalse();
+        assertThat(passwordEncoder.matches("NovaSenha@2026", depois.getPassword())).isTrue();
+        mockMvc.perform(post("/api/v1/auth/alterar-senha").contentType(MediaType.APPLICATION_JSON).content("{}"))
+                .andExpect(status().is4xxClientError());
+    }
+
+    @Test
+    void auditoriaMostraQuemFezInclusiveEmCadastroComum() throws Exception {
+        String token = loginAndGetToken(tenantA.getTenantId(), "admin@tenant.com", "123456");
+        mockMvc.perform(post("/api/v1/unidades").header("Authorization", "Bearer " + token)
+                        .contentType(MediaType.APPLICATION_JSON).content("{\"name\": \"Unidade Centro\"}"))
+                .andExpect(status().is2xxSuccessful());
+
+        String corpo = mockMvc.perform(get("/api/v1/auditoria?modulo=UNIDADES&usuario=admin")
+                        .header("Authorization", "Bearer " + token))
+                .andExpect(status().isOk())
+                .andReturn().getResponse().getContentAsString();
+        JsonNode linhas = objectMapper.readTree(corpo).get("data").get("content");
+        assertThat(linhas).hasSize(1);
+        assertThat(linhas.get(0).get("action").asText()).isEqualTo("CRIOU");
+        assertThat(linhas.get(0).get("usuarioNome").asText()).isEqualTo("Admin A");
+    }
+
+    private org.springframework.test.web.servlet.ResultActions trocarSenha(String token, String atual, String nova) throws Exception {
+        return mockMvc.perform(post("/api/v1/auth/alterar-senha").header("Authorization", "Bearer " + token)
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("{\"senhaAtual\": \"%s\", \"novaSenha\": \"%s\"}".formatted(atual, nova)));
+    }
+
+    @Test
+    void perfilCriadoPelaEscolaSoSaiSemNinguemUsando() throws Exception {
+        String token = loginAndGetToken(tenantA.getTenantId(), "admin@tenant.com", "123456");
+        String corpo = mockMvc.perform(post("/api/v1/roles").header("Authorization", "Bearer " + token)
+                        .contentType(MediaType.APPLICATION_JSON).content("{\"name\": \"Monitor de pátio\"}"))
+                .andExpect(status().isCreated())
+                .andReturn().getResponse().getContentAsString();
+        UUID id = UUID.fromString(objectMapper.readTree(corpo).get("data").get("id").asText());
+        assertThat(roleRepository.findById(id).orElseThrow().getRotulo()).isEqualTo("Monitor de pátio");
+
+        // Perfil padrao e perfil de outra escola nao saem por aqui.
+        UUID diretor = roleRepository.findByTenantIdAndNameIgnoreCase(tenantA.getTenantId(), "DIRETOR").orElseThrow().getId();
+        UUID alheio = roleRepository.findByTenantIdAndNameIgnoreCase(tenantB.getTenantId(), "ADMIN").orElseThrow().getId();
+        excluirPerfil(token, diretor).andExpect(status().isConflict());
+        excluirPerfil(token, alheio).andExpect(status().isNotFound());
+
+        adminA.getRoles().add(roleRepository.findById(id).orElseThrow());
+        adminA = userRepository.save(adminA);
+        excluirPerfil(token, id).andExpect(status().isConflict());
+
+        adminA.getRoles().removeIf(r -> r.getId().equals(id));
+        userRepository.save(adminA);
+        excluirPerfil(token, id).andExpect(status().isOk());
+        assertThat(roleRepository.findById(id)).isEmpty();
+    }
+
+    private org.springframework.test.web.servlet.ResultActions excluirPerfil(String token, UUID id) throws Exception {
+        return mockMvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders
+                .delete("/api/v1/roles/" + id).header("Authorization", "Bearer " + token));
+    }
+
+    @Test
     void deveCriarUsuario() throws Exception {
         String tokenA = loginAndGetToken(tenantA.getTenantId(), "admin@tenant.com", "123456");
 

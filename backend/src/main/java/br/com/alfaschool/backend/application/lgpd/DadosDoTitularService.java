@@ -146,7 +146,8 @@ public class DadosDoTitularService {
         doc.put("retiradas", muitos("""
                 SELECT r.solicitado_em AS solicitadoEm, r.entregue_em AS entregueEm, r.saida_em AS saidaEm,
                        r.status, r.retirada_manual AS retiradaManual, r.motivo,
-                       pa.nome AS retiradoPor
+                       COALESCE(pa.nome, r.retirado_por_nome) AS retiradoPor,
+                       r.retirado_por_documento AS documentoDeQuemRetirou
                   FROM acc_retiradas r
                   LEFT JOIN acc_pessoas_autorizadas pa ON pa.id = r.pessoa_autorizada_id
                  WHERE r.tenant_id = ? AND r.aluno_id = ? AND r.deleted = FALSE
@@ -191,7 +192,8 @@ public class DadosDoTitularService {
     }
 
     private Map<String, Object> umOuNulo(String sql, UUID tenantId, UUID alunoId) {
-        List<Map<String, Object>> linhas = jdbc.queryForList(sql, tenantId.toString(), alunoId.toString());
+        List<Map<String, Object>> linhas = br.com.alfaschool.backend.shared.LinhasJdbc.comInstantes(
+                jdbc.queryForList(sql, tenantId.toString(), alunoId.toString()));
         return linhas.isEmpty() ? null : linhas.get(0);
     }
 
@@ -201,8 +203,8 @@ public class DadosDoTitularService {
      * entregar um recorte silencioso, que seria pior do que o limite.
      */
     private Object muitos(String sql, UUID tenantId, UUID alunoId) {
-        List<Map<String, Object>> linhas = jdbc.queryForList(
-                sql + " LIMIT " + (LIMITE_POR_BLOCO + 1), tenantId.toString(), alunoId.toString());
+        List<Map<String, Object>> linhas = br.com.alfaschool.backend.shared.LinhasJdbc.comInstantes(jdbc.queryForList(
+                sql + " LIMIT " + (LIMITE_POR_BLOCO + 1), tenantId.toString(), alunoId.toString()));
         if (linhas.size() <= LIMITE_POR_BLOCO) {
             return linhas;
         }

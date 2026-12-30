@@ -48,12 +48,13 @@ public class AutorizacaoRetiradaController {
     public ResponseEntity<ApiResponse<Page<AutorizacaoRetiradaResponse>>> listar(
             @RequestParam(required = false) UUID alunoId,
             @RequestParam(required = false) StatusAutorizacao status,
+            @RequestParam(required = false) br.com.alfaschool.backend.domain.access.shared.OrigemAutorizacao origem,
             @RequestParam(required = false) String q,
             @RequestParam(defaultValue = "0") int page,
             @RequestParam(defaultValue = "20") int size) {
         Pageable pageable = Paginacao.de(page, size);
         return ResponseEntity.ok(ApiResponse.of(200, "Autorizações listadas com sucesso",
-                autorizacaoRetiradaService.listar(alunoId, status, q, pageable)));
+                autorizacaoRetiradaService.listar(alunoId, status, origem, q, pageable)));
     }
 
     @GetMapping("/aluno/{alunoId}")

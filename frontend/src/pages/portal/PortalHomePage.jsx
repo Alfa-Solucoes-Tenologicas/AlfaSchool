@@ -4,12 +4,11 @@ import { Icon } from "../../components/Icon";
 import { Avatar } from "../../components/Avatar";
 import { BlocoEstado } from "../../components/access/EstadoLista";
 import { Feedback } from "../../components/access/Feedback";
-import { formatarHora, formatarDuracao, minutosDesde } from "../../utils/tempo";
+import { formatarHora, formatarDuracao } from "../../utils/tempo";
 import "../../styles/accessCadastros.css";
 
 function minutosAtuais(filho) {
   if (typeof filho.minutosRealizados === "number") return filho.minutosRealizados;
-  if (filho.presente && filho.entrada) return minutosDesde(filho.entrada);
   return null;
 }
 
@@ -45,6 +44,7 @@ export function PortalHomePage() {
         return {
           ...a,
           alunoId: a.id,
+          erroDoDia: dia.erro,
           presente: d.presenteAgora === true,
           entrada: d.entrada || null,
           saida: d.saida || null,
@@ -95,7 +95,7 @@ export function PortalHomePage() {
           return (
             <article className="ac-filho-card" key={filho.alunoId || filho.id}>
               <header className="ac-filho-head">
-                <Avatar foto={filho.foto} nome={filho.nome} size={42} />
+                <Avatar nome={filho.nome} size={42} />
                 <div>
                   <div className="ac-filho-nome">{filho.nome}</div>
                   <div className="ac-filho-turma">
@@ -105,12 +105,21 @@ export function PortalHomePage() {
                 </div>
                 <span className="ac-filho-selo">
                   <span className={`badge ${filho.presente ? "badge-success" : "badge-secondary"}`}>
-                    {filho.presente ? "Aluno presente" : "Aluno ausente"}
+                    {filho.erroDoDia ? "Sem informação" : filho.presente ? "Na escola agora" : "Fora da escola"}
                   </span>
                 </span>
               </header>
 
               <div className="ac-filho-body">
+                {filho.erroDoDia ? (
+                  <>
+                    <Feedback tipo="erro" mensagem={`Não foi possível carregar o dia de hoje: ${filho.erroDoDia}`} />
+                    <button className="btn btn-secondary btn-sm" onClick={carregar}>
+                      <Icon name="RefreshCw" size={13} /> Tentar novamente
+                    </button>
+                  </>
+                ) : (
+                <>
                 <div className="ac-filho-sec-titulo">Resumo do dia</div>
                 <div className="ac-kv">
                   <div className="ac-kv-item">
@@ -146,7 +155,7 @@ export function PortalHomePage() {
                       </span>
                       <span className={excedeu ? "text-warning font-bold" : ""}>
                         {percentual !== null ? `${percentual}% cumprido` : "—"}
-                        {excedeu ? ` · excedente de ${formatarDuracao(realizado - contratado)}` : ""}
+                        {excedeu ? ` · ${formatarDuracao(realizado - contratado)} além do contratado` : ""}
                       </span>
                     </div>
                   </div>
@@ -164,26 +173,29 @@ export function PortalHomePage() {
                   ) : (
                     <div className="ac-eventos">
                       {eventos.slice(0, 6).map((ev, i) => (
-                        <div className="ac-evento" key={ev.id || i}>
+                        <div className="ac-evento" key={`${ev.ocorridoEm}-${i}`}>
                           <Icon
                             name={
-                              ev.tipo === "ENTRADA"
+                              ev.sentido === "ENTRADA"
                                 ? "ArrowRight"
-                                : ev.tipo === "SAIDA"
+                                : ev.sentido === "SAIDA"
                                 ? "ArrowLeft"
-                                : ev.tipo === "OCORRENCIA"
-                                ? "AlertCircle"
                                 : "Activity"
                             }
                             size={14}
                           />
-                          <span className="ac-evento-hora">{formatarHora(ev.hora || ev.dataHora)}</span>
-                          <span>{ev.descricao || ev.tipo}</span>
+                          <span className="ac-evento-hora">{formatarHora(ev.ocorridoEm)}</span>
+                          <span>
+                            {{ ENTRADA: "Entrada", SAIDA: "Saída" }[ev.sentido] || "Passagem"}
+                            {ev.local ? ` pela ${ev.local}` : " na portaria"}
+                          </span>
                         </div>
                       ))}
                     </div>
                   )}
                 </div>
+                </>
+                )}
               </div>
             </article>
           );

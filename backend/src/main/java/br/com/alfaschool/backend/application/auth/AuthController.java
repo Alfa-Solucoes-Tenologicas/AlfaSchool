@@ -1,5 +1,7 @@
 package br.com.alfaschool.backend.application.auth;
 
+import br.com.alfaschool.backend.application.access.retirada.ContextoAcesso;
+import br.com.alfaschool.backend.application.auth.dto.AlterarSenhaRequest;
 import br.com.alfaschool.backend.application.auth.dto.AuthTokensResponse;
 import br.com.alfaschool.backend.application.auth.dto.LoginRequest;
 import br.com.alfaschool.backend.application.auth.dto.RefreshRequest;
@@ -31,7 +33,7 @@ public class AuthController {
     @PostMapping("/auth/login")
     public ResponseEntity<ApiResponse<AuthTokensResponse>> login(@Valid @RequestBody LoginRequest request,
                                                                  jakarta.servlet.http.HttpServletRequest httpRequest) {
-        AuthTokensResponse response = authApplicationService.login(request, httpRequest.getRemoteAddr());
+        AuthTokensResponse response = authApplicationService.login(request, ContextoAcesso.ipDaRequisicao(httpRequest));
         return ResponseEntity.ok(ApiResponse.of(200, "Login realizado com sucesso", response));
     }
 
@@ -49,8 +51,20 @@ public class AuthController {
             org.springframework.security.core.Authentication authentication,
             jakarta.servlet.http.HttpServletRequest httpRequest) {
         UUID userId = ((AuthenticatedUser) authentication.getPrincipal()).userId();
-        SelecionarRedeResponse response = authApplicationService.selecionarRede(userId, request, httpRequest.getRemoteAddr());
+        SelecionarRedeResponse response = authApplicationService.selecionarRede(userId, request, ContextoAcesso.ipDaRequisicao(httpRequest));
         return ResponseEntity.ok(ApiResponse.of(200, "Rede selecionada", response));
+    }
+
+    /** Qualquer pessoa autenticada troca a PROPRIA senha; o id vem do token. */
+    @PostMapping("/auth/alterar-senha")
+    public ResponseEntity<ApiResponse<Void>> alterarSenha(
+            @Valid @RequestBody AlterarSenhaRequest request,
+            org.springframework.security.core.Authentication authentication,
+            jakarta.servlet.http.HttpServletRequest httpRequest) {
+        UUID userId = ((AuthenticatedUser) authentication.getPrincipal()).userId();
+        authApplicationService.alterarSenha(userId, request.senhaAtual(), request.novaSenha(),
+                ContextoAcesso.ipDaRequisicao(httpRequest));
+        return ResponseEntity.ok(ApiResponse.of(200, "Senha alterada com sucesso", null));
     }
 
     @GetMapping("/health")

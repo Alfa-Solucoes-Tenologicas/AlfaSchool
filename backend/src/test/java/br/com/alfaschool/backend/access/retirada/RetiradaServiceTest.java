@@ -934,4 +934,98 @@ class RetiradaServiceTest {
                 () -> service.entregar(id, null, null));
         assertEquals(HttpStatus.NOT_FOUND, erro.getStatusCode());
     }
+
+    // =================================================================
+    // Restricao judicial: nenhum caminho contorna, e na duvida nao entrega
+    // =================================================================
+
+    private static RetiradaManualRequest manual(UUID pessoa, String nome, String documento) {
+        return new RetiradaManualRequest(ALUNO_A, UNIDADE, null, pessoa, nome, documento,
+                "Leitor fora do ar", null);
+    }
+
+    @Test
+    @DisplayName("Quem tem restricao e foi digitado so pelo nome tambem e barrado")
+    void manualPorNomeRespeitaRestricao() {
+        when(autorizacaoPort.restricaoPorIdentificacao(eq(ALUNO_A), eq("Joao da Silva"), any(), any()))
+                .thenReturn(true);
+
+        ResponseStatusException erro = assertThrows(ResponseStatusException.class,
+                () -> service.abrirManual(manual(null, "Joao da Silva", null), "10.0.0.1"));
+
+        assertEquals(HttpStatus.FORBIDDEN, erro.getStatusCode());
+        verify(retiradaRepository, never()).save(any());
+        verify(ocorrenciaPort).registrar(ocorrenciaCaptor.capture());
+        assertEquals(TipoOcorrencia.RESTRICAO_JUDICIAL, ocorrenciaCaptor.getValue().tipo());
+    }
+
+    @Test
+    @DisplayName("Verificacao que falha nao abre retirada manual")
+    void manualFalhaFechada() {
+        when(autorizacaoPort.restricaoPorIdentificacao(any(), any(), any(), any()))
+                .thenThrow(new IllegalStateException("banco fora"));
+
+        ResponseStatusException erro = assertThrows(ResponseStatusException.class,
+                () -> service.abrirManual(manual(null, "Ana", null), "10.0.0.1"));
+
+        assertEquals(HttpStatus.SERVICE_UNAVAILABLE, erro.getStatusCode());
+        verify(retiradaRepository, never()).save(any());
+    }
+
+    @Test
+    @DisplayName("Entrega nao conclui quando a restricao nao pode ser conferida")
+    void entregaFalhaFechada() {
+        UUID id = UUID.randomUUID();
+        AccRetirada pronta = retiradaEm(StatusRetirada.PRONTO);
+        pronta.setPessoaAutorizadaId(PESSOA);
+        retiradaExistente(id, pronta);
+        when(autorizacaoPort.verificar(any(), any(), any())).thenThrow(new IllegalStateException("banco fora"));
+
+        ResponseStatusException erro = assertThrows(ResponseStatusException.class,
+                () -> service.entregar(id, null, "10.0.0.1"));
+
+        assertEquals(HttpStatus.SERVICE_UNAVAILABLE, erro.getStatusCode());
+        assertEquals(StatusRetirada.PRONTO, pronta.getStatus());
+        verify(retiradaRepository, never()).save(any());
+    }
+
+    @Test
+    @DisplayName("Entrega de retirada manual sem cadastro reconfere a restricao pelo nome")
+    void entregaManualReconfereRestricao() {
+        UUID id = UUID.randomUUID();
+        AccRetirada pronta = retiradaEm(StatusRetirada.PRONTO);
+        pronta.setRetiradoPorNome("Joao da Silva");
+        retiradaExistente(id, pronta);
+        when(autorizacaoPort.restricaoPorIdentificacao(eq(ALUNO_A), eq("Joao da Silva"), any(), any()))
+                .thenReturn(true);
+
+        assertEquals(HttpStatus.FORBIDDEN, assertThrows(ResponseStatusException.class,
+                () -> service.entregar(id, null, "10.0.0.1")).getStatusCode());
+        assertNull(pronta.getEntregueEm());
+    }
+
+    @Test
+    @DisplayName("Observacao da entrega nao apaga a da abertura")
+    void observacaoDaEntregaEhAcrescentada() {
+        UUID id = UUID.randomUUID();
+        AccRetirada pronta = retiradaEm(StatusRetirada.PRONTO);
+        pronta.setObservacao("Documento conferido");
+        retiradaExistente(id, pronta);
+
+        AccRetirada r = service.entregar(id, new EntregaRequest("Levou a mochila"), "10.0.0.1");
+
+        assertTrue(r.getObservacao().contains("Documento conferido"));
+        assertTrue(r.getObservacao().contains("Levou a mochila"));
+    }
+
+    @Test
+    @DisplayName("Aluno de outra escola e recusado antes de gravar")
+    void manualDeOutraEscolaERecusada() {
+        org.mockito.Mockito.doThrow(new ResponseStatusException(HttpStatus.BAD_REQUEST, "Aluno invalido"))
+                .when(contextoAlunoPort).exigirDoTenant(any(), any(), any(), any());
+
+        assertThrows(ResponseStatusException.class,
+                () -> service.abrirManual(manual(null, "Ana", null), "10.0.0.1"));
+        verify(retiradaRepository, never()).save(any());
+    }
 }

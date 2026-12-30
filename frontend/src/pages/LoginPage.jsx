@@ -13,24 +13,24 @@ export function LoginPage() {
 
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
-  const [tenantId, setTenantId] = useState("");
-  const [showTenant, setShowTenant] = useState(false);
+  // Preenchido quando a mesma senha abre mais de uma escola.
+  const [escolas, setEscolas] = useState([]);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
   const [showPass, setShowPass] = useState(false);
 
-  const handleSubmit = async (e) => {
-    e.preventDefault();
+  const entrar = async (tenantId) => {
     setError("");
     setLoading(true);
     try {
-      const usuario = await login(email, password, tenantId || undefined);
+      const usuario = await login(email.trim(), password, tenantId);
       // Superadmin é da Alfa: o lugar dele é o painel SaaS, não o Dashboard
       // de uma escola. De lá ele abre o painel da escola quando quiser.
       const destino = usuario?.roles?.includes("SUPER_ADMIN") ? "/saas" : "/";
       navigate(destino, { replace: true });
     } catch (err) {
-      setError(err.message);
+      if (err.escolas) setEscolas(err.escolas);
+      else setError(err.message);
     } finally {
       setLoading(false);
     }
@@ -93,7 +93,23 @@ export function LoginPage() {
         )}
 
         {/* Form */}
-        <form className="login-form" onSubmit={handleSubmit}>
+        {escolas.length > 0 ? (
+          <div className="login-form">
+            <p className="page-subtitle">Seu acesso vale para mais de uma escola. Em qual deseja entrar?</p>
+            <div className="escolha-escola">
+              {escolas.map((escola) => (
+                <button key={escola.tenantId} type="button" className="btn btn-secondary" disabled={loading}
+                  onClick={() => entrar(escola.tenantId)}>
+                  <Icon name="School" size={15} /> {escola.nome}
+                </button>
+              ))}
+            </div>
+            <button type="button" className="btn btn-ghost btn-sm" onClick={() => setEscolas([])}>
+              Usar outro e-mail
+            </button>
+          </div>
+        ) : (
+        <form className="login-form" onSubmit={(e) => { e.preventDefault(); entrar(); }}>
           <div className="form-field">
             <label className="form-label" htmlFor="email">E-mail</label>
             <input
@@ -101,6 +117,7 @@ export function LoginPage() {
               type="email"
               className="form-input"
               placeholder="seuemail@escola.com"
+              autoComplete="username"
               value={email}
               onChange={(e) => setEmail(e.target.value)}
               required
@@ -116,6 +133,7 @@ export function LoginPage() {
                 type={showPass ? "text" : "password"}
                 className="form-input"
                 placeholder="••••••••••••"
+                autoComplete="current-password"
                 value={password}
                 onChange={(e) => setPassword(e.target.value)}
                 required
@@ -135,34 +153,12 @@ export function LoginPage() {
                   cursor: "pointer",
                   padding: 0,
                 }}
-               title="Ver detalhes" aria-label="Ver detalhes">
+               title={showPass ? "Ocultar senha" : "Mostrar senha"} aria-label={showPass ? "Ocultar senha" : "Mostrar senha"}>
                 <Icon name="Eye" size={14} />
               </button>
             </div>
           </div>
 
-          {/* Tenant ID (optional, for super admin) */}
-          <div>
-            <button
-              type="button"
-              className="btn btn-ghost"
-              style={{ fontSize: 12, padding: "2px 0", color: "var(--color-text-2)" }}
-              onClick={() => setShowTenant((v) => !v)}
-            >
-              {showTenant ? "▼" : "▶"} Tenant ID (opcional — Super Admin)
-            </button>
-            {showTenant && (
-              <div className="form-field" style={{ marginTop: 8 }}>
-                <input
-                  type="text"
-                  className="form-input"
-                  placeholder="UUID do tenant"
-                  value={tenantId}
-                  onChange={(e) => setTenantId(e.target.value)}
-                />
-              </div>
-            )}
-          </div>
 
           <button type="submit" className="login-btn" disabled={loading}>
             {loading ? (
@@ -175,6 +171,7 @@ export function LoginPage() {
             )}
           </button>
         </form>
+        )}
 
         <div style={{ marginTop: 20, textAlign: "center", fontSize: 12, color: "var(--color-text-2)" }}>
           © {new Date().getFullYear()} AlfaSchool — Gestão Escolar

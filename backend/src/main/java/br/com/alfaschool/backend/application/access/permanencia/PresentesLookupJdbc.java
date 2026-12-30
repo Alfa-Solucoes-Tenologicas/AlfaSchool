@@ -1,7 +1,10 @@
 package br.com.alfaschool.backend.application.access.permanencia;
 
+import br.com.alfaschool.backend.application.access.shared.NomesJdbc;
+import org.springframework.http.HttpStatus;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Component;
+import org.springframework.web.server.ResponseStatusException;
 
 import java.time.DayOfWeek;
 import java.time.LocalDate;
@@ -30,9 +33,61 @@ public class PresentesLookupJdbc {
     }
 
     private final JdbcTemplate jdbc;
+    private final NomesJdbc nomes;
 
-    public PresentesLookupJdbc(JdbcTemplate jdbc) {
+    public PresentesLookupJdbc(JdbcTemplate jdbc, NomesJdbc nomes) {
         this.jdbc = jdbc;
+        this.nomes = nomes;
+    }
+
+    /** Alunos cuja turma ocupa a sala neste dia. O filtro precisa vir ANTES da paginacao. */
+    public List<UUID> alunosDaSala(UUID tenantId, UUID salaId, LocalDate dia) {
+        return jdbc.query("""
+                SELECT DISTINCT m.aluno_id
+                  FROM acc_turma_salas ts
+                  JOIN matriculas m
+                    ON m.turma_id = ts.turma_id
+                   AND m.tenant_id = ts.tenant_id
+                   AND m.deleted = FALSE
+                   AND m.status = 'ativa'
+                 WHERE ts.tenant_id = ?
+                   AND ts.sala_id = ?
+                   AND ts.deleted = FALSE
+                   AND ts.vigencia_inicio <= ?
+                   AND (ts.vigencia_fim IS NULL OR ts.vigencia_fim >= ?)
+                   AND (ts.dias_semana IS NULL OR ts.dias_semana = ''
+                        OR FIND_IN_SET(?, ts.dias_semana) > 0)
+                """, (rs, i) -> UUID.fromString(rs.getString(1)),
+                tenantId.toString(), salaId.toString(), dia, dia, DayOfWeek.from(dia).getValue());
+    }
+
+    /** Id de aluno vindo do corpo da requisicao precisa ser desta escola. */
+    public void exigirAluno(UUID tenantId, UUID alunoId) {
+        exigir("SELECT COUNT(*) FROM alunos WHERE id = ? AND tenant_id = ? AND deleted = FALSE",
+                tenantId, alunoId, "Aluno inválido");
+    }
+
+    /** Unidade nula vale a escola inteira. */
+    public void exigirUnidade(UUID tenantId, UUID unitId) {
+        if (unitId != null) {
+            exigir("SELECT COUNT(*) FROM units WHERE id = ? AND tenant_id = ? AND deleted = FALSE",
+                    tenantId, unitId, "Unidade inválida");
+        }
+    }
+
+    private void exigir(String sql, UUID tenantId, UUID id, String erro) {
+        Long total = jdbc.queryForObject(sql, Long.class, String.valueOf(id), tenantId.toString());
+        if (total == null || total == 0L) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, erro);
+        }
+    }
+
+    public Map<UUID, String> nomesDeUnidades(UUID tenantId, List<UUID> ids) {
+        return nomes.unidades(tenantId, ids);
+    }
+
+    public Map<UUID, String> nomesDeUsuarios(UUID tenantId, List<UUID> ids) {
+        return nomes.usuarios(tenantId, ids);
     }
 
     public Map<UUID, Contexto> de(UUID tenantId, List<UUID> alunoIds, LocalDate dia) {

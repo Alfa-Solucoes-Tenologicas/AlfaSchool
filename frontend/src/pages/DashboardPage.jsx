@@ -1,4 +1,7 @@
-import { useState, useEffect } from "react";
+import { useState, useEffect, useCallback } from "react";
+import { Link } from "react-router-dom";
+import { usePermissao } from "../hooks/usePermissao";
+import { Aviso } from "../components/access/Feedback";
 import { useAuth } from "../contexts/AuthContext";
 import { api } from "../services/api";
 import { Icon } from "../components/Icon";
@@ -30,38 +33,48 @@ const KPI_META = [
   { key: "totalCursos",      label: "Cursos Cadastrados", icon: "BookOpen",      color: "warning" },
 ];
 
+const TIPO_ALERTA = { WARNING: "alerta", CRITICAL: "erro", ERROR: "erro" };
+
+const ATALHOS = [
+  { label: "Central de Coordenação", path: "/access/coordenacao", icon: "UserCheck", perm: "ACESSO_PAINEL_VER" },
+  { label: "Fazer chamada", path: "/frequencia", icon: "CalendarCheck", perm: "DIARIO_LANCAR" },
+  { label: "Lançar notas", path: "/notas", icon: "FileText", perm: "NOTAS_LANCAR" },
+  { label: "Matrículas", path: "/matriculas", icon: "ClipboardList", perm: "MATRICULAS_GERIR" },
+  { label: "Alunos", path: "/alunos", icon: "GraduationCap", perm: "ALUNOS_VER" },
+  { label: "Turmas", path: "/turmas", icon: "Users", perm: "TURMAS_VER" },
+  { label: "Financeiro", path: "/financeiro", icon: "DollarSign", perm: "FINANCEIRO_VER" },
+  { label: "Autorizações de retirada", path: "/access/autorizacoes", icon: "ShieldCheck", perm: "ACESSO_AUTORIZACOES_VER" },
+];
+
 export function DashboardPage() {
   const { user } = useAuth();
-  const [kpis, setKpis] = useState(null);
-  const [stats, setStats] = useState([]);
-  const [activity, setActivity] = useState([]);
+  const { pode } = usePermissao();
+  const [dados, setDados] = useState(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
 
-  useEffect(() => {
-    const load = async () => {
-      setLoading(true);
-      try {
-        const data = await api.get("/dashboard");
-        setKpis(data?.schoolKpis || {});
-        setStats(data?.stats || []);
-        setActivity(data?.recentMatriculas || []);
-      } catch {
-        // Fallback to mock data if API not available
-        setKpis({
-          totalAlunos: "—",
-          turmasAtivas: "—",
-          matriculasAtivas: "—",
-          totalCursos: "—",
-        });
-        setActivity([]);
-        setError("");
-      } finally {
-        setLoading(false);
-      }
-    };
-    load();
+  const load = useCallback(async () => {
+    setLoading(true);
+    setError("");
+    try {
+      setDados(await api.get("/dashboard"));
+    } catch (err) {
+      // Um traço no lugar do número parecia "zero alunos"; erro é erro.
+      setDados(null);
+      // 403 aqui é perfil sem painel (não falha): mostra só os atalhos.
+      if (err.status !== 403) setError(err.message);
+    } finally {
+      setLoading(false);
+    }
   }, []);
+
+  useEffect(() => { load(); }, [load]);
+
+  const kpis = dados?.schoolKpis;
+  const stats = dados?.stats || [];
+  const activity = dados?.recentMatriculas || [];
+  const alertas = (dados?.alerts || []).filter((a) => a.severity !== "SUCCESS");
+  const atalhos = ATALHOS.filter((a) => pode(a.perm));
 
   const getGreeting = () => {
     const h = new Date().getHours();
@@ -85,7 +98,8 @@ export function DashboardPage() {
         <div style={{ display: "flex", gap: 8 }}>
           <button
             className="btn btn-secondary"
-            onClick={() => window.location.reload()}
+            onClick={load}
+            disabled={loading}
           >
             <Icon name="RefreshCw" size={14} />
             Atualizar
@@ -99,7 +113,13 @@ export function DashboardPage() {
         </div>
       )}
 
-      {/* KPIs — principais */}
+      {alertas.map((a) => (
+        <Aviso key={`${a.type}-${a.message}`} tipo={TIPO_ALERTA[a.severity] || "info"}>{a.message}</Aviso>
+      ))}
+
+      {/* KPIs — principais. Só para quem vê alunos: a API nem manda os números
+          para os outros, e a tela mostrava quatro cartões com traço. */}
+      {(loading ? pode("ALUNOS_VER") : !!kpis) && (
       <div className="card">
         <div className="card-header">
           <span className="card-title">Visão Geral</span>
@@ -124,6 +144,7 @@ export function DashboardPage() {
           )}
         </div>
       </div>
+      )}
 
       {/* Stats operacionais */}
       {!loading && stats.length > 0 && (
@@ -133,11 +154,12 @@ export function DashboardPage() {
           </div>
           <div className="card-body">
             <div className="kpi-grid" style={{ gridTemplateColumns: "repeat(auto-fill, minmax(180px, 1fr))" }}>
-              {stats.filter(s => s.key !== "accessToday").map((s) => {
+              {stats.map((s) => {
                 const meta = {
                   totalStudents:  { icon: "GraduationCap", color: "brand"   },
                   totalStaff:     { icon: "UserCog",       color: "info"    },
                   attendanceToday:{ icon: "CheckSquare",   color: "success" },
+                  accessToday:    { icon: "DoorOpen",      color: "brand"   },
                   overduePayments:{ icon: "AlertCircle",   color: "danger"  },
                 }[s.key] || { icon: "BarChart2", color: "secondary" };
                 return (
@@ -158,12 +180,13 @@ export function DashboardPage() {
       )}
 
       {/* Recent Activity */}
+      {pode("MATRICULAS_VER") && (
       <div className="card">
         <div className="card-header">
           <span className="card-title">Últimas Matrículas</span>
-          <a href="/matriculas" className="btn btn-ghost btn-sm">
+          <Link to="/matriculas" className="btn btn-ghost btn-sm">
             Ver todas <Icon name="ArrowRight" size={13} />
-          </a>
+          </Link>
         </div>
         <div className="card-body-flush">
           {loading ? (
@@ -205,28 +228,25 @@ export function DashboardPage() {
           )}
         </div>
       </div>
+      )}
 
-      {/* Quick links */}
-      <div className="card">
-        <div className="card-header">
-          <span className="card-title">Acesso Rápido</span>
-        </div>
-        <div className="card-body">
-          <div style={{ display: "flex", gap: 10, flexWrap: "wrap" }}>
-            {[
-              { label: "Nova Matrícula", path: "/matriculas", icon: "ClipboardList", color: "btn-brand" },
-              { label: "Novo Aluno",     path: "/alunos",     icon: "GraduationCap", color: "btn-primary" },
-              { label: "Nova Turma",     path: "/turmas",     icon: "Users",         color: "btn-secondary" },
-              { label: "Novo Curso",     path: "/cursos",     icon: "BookOpen",      color: "btn-secondary" },
-            ].map((link) => (
-              <a key={link.path} href={link.path} className={`btn ${link.color}`}>
-                <Icon name={link.icon} size={14} />
-                {link.label}
-              </a>
-            ))}
+      {atalhos.length > 0 && (
+        <div className="card">
+          <div className="card-header">
+            <span className="card-title">Acesso Rápido</span>
+          </div>
+          <div className="card-body">
+            <div style={{ display: "flex", gap: 10, flexWrap: "wrap" }}>
+              {atalhos.map((a) => (
+                <Link key={a.path} to={a.path} className="btn btn-secondary">
+                  <Icon name={a.icon} size={14} />
+                  {a.label}
+                </Link>
+              ))}
+            </div>
           </div>
         </div>
-      </div>
+      )}
     </div>
   );
 }

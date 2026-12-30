@@ -2,7 +2,8 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { api } from "../services/api";
 import { Modal } from "../components/Modal";
 import { Icon } from "../components/Icon";
-import { Aviso } from "../components/access/Feedback";
+import { Aviso, Feedback } from "../components/access/Feedback";
+import { ConfirmarModal } from "../components/access/ConfirmarModal";
 
 /**
  * Perfis e Permissões.
@@ -61,6 +62,9 @@ export function PerfisPermissoesPage() {
   const [editando, setEditando] = useState(null);
   const [marcadas, setMarcadas] = useState(new Set());
   const [salvando, setSalvando] = useState(false);
+  const [novo, setNovo] = useState(null);
+  const [excluindo, setExcluindo] = useState(null);
+  const [feedback, setFeedback] = useState(null);
 
   const carregar = useCallback(async () => {
     setCarregando(true);
@@ -115,10 +119,40 @@ export function PerfisPermissoesPage() {
         permissoes: Array.from(marcadas),
       });
       setEditando(null);
+      setFeedback({ tipo: "sucesso", mensagem: "Permissões salvas. Valem no próximo login de quem tem o perfil." });
       await carregar();
     } catch (e) {
       setAviso(e.message || "Não foi possível salvar.");
     } finally {
+      setSalvando(false);
+    }
+  };
+
+  const criar = async () => {
+    setSalvando(true);
+    try {
+      const criado = await api.post("/roles", novo);
+      setNovo(null);
+      await carregar();
+      // Perfil nasce sem permissão nenhuma: já abre a matriz para marcar.
+      abrir({ id: criado.id, nome: criado.name, rotulo: novo.name.trim(), permissoes: [] });
+    } catch (e) {
+      setFeedback({ tipo: "erro", mensagem: e.message });
+    } finally {
+      setSalvando(false);
+    }
+  };
+
+  const excluir = async () => {
+    setSalvando(true);
+    try {
+      await api.delete(`/roles/${excluindo.id}`);
+      setFeedback({ tipo: "sucesso", mensagem: "Perfil excluído." });
+      await carregar();
+    } catch (e) {
+      setFeedback({ tipo: "erro", mensagem: e.message });
+    } finally {
+      setExcluindo(null);
       setSalvando(false);
     }
   };
@@ -139,14 +173,51 @@ export function PerfisPermissoesPage() {
             próximo login de quem tem o perfil.
           </p>
         </div>
-        {totalCatalogo > 0 && (
-          <span className="badge badge-secondary">
-            {perfis.length} perfis · {totalCatalogo} permissões no catálogo
-          </span>
-        )}
+        <button className="btn btn-brand" onClick={() => setNovo({ name: "", description: "" })}>
+          <Icon name="Plus" size={14} /> Novo perfil
+        </button>
       </header>
 
       {erro && <Aviso tipo="erro">{erro}</Aviso>}
+      <Feedback tipo={feedback?.tipo} mensagem={feedback?.mensagem} onFechar={() => setFeedback(null)} />
+
+      <Modal
+        isOpen={!!novo}
+        onClose={() => setNovo(null)}
+        title="Novo perfil"
+        footer={
+          <>
+            <button className="btn btn-secondary" onClick={() => setNovo(null)}>Cancelar</button>
+            <button className="btn btn-brand" onClick={criar} disabled={salvando || !novo?.name.trim()}>
+              {salvando ? "Criando…" : "Criar e escolher permissões"}
+            </button>
+          </>
+        }
+      >
+        <div className="form-grid">
+          <div className="form-field">
+            <label className="form-label required" htmlFor="perfil-nome">Nome</label>
+            <input id="perfil-nome" className="form-input" maxLength={60} value={novo?.name ?? ""}
+              onChange={(e) => setNovo((n) => ({ ...n, name: e.target.value }))} placeholder="Ex.: Monitor de pátio" />
+          </div>
+          <div className="form-field">
+            <label className="form-label" htmlFor="perfil-descricao">O que esta função faz</label>
+            <input id="perfil-descricao" className="form-input" maxLength={200} value={novo?.description ?? ""}
+              onChange={(e) => setNovo((n) => ({ ...n, description: e.target.value }))} />
+          </div>
+        </div>
+      </Modal>
+
+      <ConfirmarModal
+        aberto={!!excluindo}
+        titulo="Excluir este perfil?"
+        textoConfirmar="Excluir"
+        processando={salvando}
+        onCancelar={() => setExcluindo(null)}
+        onConfirmar={excluir}
+      >
+        <p>O perfil <strong>{excluindo?.rotulo}</strong> deixa de existir. Só é possível excluir perfil que ninguém usa.</p>
+      </ConfirmarModal>
 
       {carregando ? (
         <p className="empty-state">Carregando…</p>
@@ -193,9 +264,17 @@ export function PerfisPermissoesPage() {
                       <Icon name="Lock" size={13} /> Não editável
                     </span>
                   ) : (
-                    <button className="btn btn-ghost btn-sm" onClick={() => abrir(p)}>
-                      <Icon name="Edit3" size={14} /> Editar permissões
-                    </button>
+                    <>
+                      <button className="btn btn-ghost btn-sm" onClick={() => abrir(p)}>
+                        <Icon name="Edit3" size={14} /> Editar permissões
+                      </button>
+                      {!p.sistema && !PERFIL_VISUAL[p.nome] && (
+                        <button className="btn btn-ghost btn-sm text-danger" onClick={() => setExcluindo(p)}
+                          title="Excluir perfil" aria-label={`Excluir perfil ${rotuloDe(p)}`}>
+                          <Icon name="Trash" size={13} />
+                        </button>
+                      )}
+                    </>
                   )}
                 </div>
               </article>

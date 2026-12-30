@@ -27,10 +27,19 @@ public interface AccAutorizacaoRetiradaRepository extends JpaRepository<Autoriza
     @Query("select a from AutorizacaoRetirada a where a.tenantId = :tenantId and a.deleted = false "
          + "and (:alunoId is null or a.alunoId = :alunoId) "
          + "and (:status is null or a.status = :status) "
+         + "and (:origem is null or a.origem = :origem) "
+         + "and (:q is null "
+         + "     or exists (select 1 from Aluno al where al.id = a.alunoId and al.tenantId = :tenantId "
+         + "                and lower(al.nome) like lower(concat('%', :q, '%'))) "
+         + "     or exists (select 1 from PessoaAutorizada pa where pa.id = a.pessoaAutorizadaId "
+         + "                and pa.tenantId = :tenantId "
+         + "                and lower(pa.nome) like lower(concat('%', :q, '%')))) "
          + "order by a.createdAt desc")
     Page<AutorizacaoRetirada> buscar(@Param("tenantId") UUID tenantId,
                                      @Param("alunoId") UUID alunoId,
                                      @Param("status") StatusAutorizacao status,
+                                     @Param("origem") br.com.alfaschool.backend.domain.access.shared.OrigemAutorizacao origem,
+                                     @Param("q") String q,
                                      Pageable pageable);
 
     List<AutorizacaoRetirada> findByTenantIdAndAlunoIdAndDeletedFalse(UUID tenantId, UUID alunoId);

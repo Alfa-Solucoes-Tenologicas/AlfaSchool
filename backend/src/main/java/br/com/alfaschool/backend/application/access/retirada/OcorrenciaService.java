@@ -148,16 +148,24 @@ public class OcorrenciaService implements OcorrenciaRegistroPort {
                     ocorrencia.getId());
             return;
         }
+        EventoNotificacao evento = eventoDeNotificacao(ocorrencia.getTipo());
+        if (evento == null) {
+            return;
+        }
         try {
             Map<String, String> variaveis = new HashMap<>();
             variaveis.put("tipo", ocorrencia.getTipo().name());
             variaveis.put("gravidade", ocorrencia.getGravidade().name());
             variaveis.put("descricao", ocorrencia.getDescricao());
+            var quando = (ocorrencia.getOcorridoEm() == null ? Instant.now() : ocorrencia.getOcorridoEm())
+                    .atZone(RetiradaLookupJdbc.ZONA);
+            variaveis.put("hora", quando.format(java.time.format.DateTimeFormatter.ofPattern("HH:mm")));
+            variaveis.put("data", quando.format(java.time.format.DateTimeFormatter.ofPattern("dd/MM/yyyy")));
             // Sem foto, sem biometria, sem dado sensivel: a mensagem so'
             // avisa que existe uma ocorrencia para olhar no sistema.
             notificacao.enfileirar(
                     ocorrencia.getTenantId(),
-                    eventoDeNotificacao(ocorrencia.getTipo()),
+                    evento,
                     TitularTipo.COLABORADOR,
                     null,
                     ocorrencia.getAlunoId(),
@@ -174,9 +182,10 @@ public class OcorrenciaService implements OcorrenciaRegistroPort {
             case HORARIO_EXCEDIDO -> EventoNotificacao.HORARIO_EXCEDIDO;
             case EQUIPAMENTO_OFFLINE -> EventoNotificacao.EQUIPAMENTO_OFFLINE;
             // Retirada manual, saida sem registro e entrada duplicada nao tem
-            // evento proprio no catalogo: entram como alerta de tentativa,
-            // que e' a caixa que a coordenacao ja acompanha.
-            default -> EventoNotificacao.TENTATIVA_NAO_AUTORIZADA;
+            // evento proprio no catalogo. Mapear para "tentativa nao autorizada"
+            // mandava a' familia um alerta FALSO a cada retirada manual legitima:
+            // a coordenacao ja ve estas ocorrencias na tela.
+            default -> null;
         };
     }
 

@@ -37,11 +37,13 @@ class PessoaAutorizadaServiceTest {
     @Mock private ResponsavelRepository responsavelRepository;
     @Mock private FotoUrlAssinada fotoUrlAssinada;
 
+    private final br.com.alfaschool.backend.application.access.biometria.FotoStorage fotoStorage =
+            org.mockito.Mockito.mock(br.com.alfaschool.backend.application.access.biometria.FotoStorage.class);
     private PessoaAutorizadaService service;
 
     @BeforeEach
     void setUp() {
-        service = new PessoaAutorizadaService(pessoaRepository, responsavelRepository, fotoUrlAssinada);
+        service = new PessoaAutorizadaService(pessoaRepository, responsavelRepository, fotoUrlAssinada, fotoStorage);
         TenantContext.setTenantId(TENANT);
         when(pessoaRepository.save(any())).thenAnswer(inv -> inv.getArgument(0));
     }
@@ -124,5 +126,18 @@ class PessoaAutorizadaServiceTest {
         assertThat(CpfUtils.valido("00000000000")).isFalse();
         assertThat(CpfUtils.valido("123")).isFalse();
         assertThat(CpfUtils.valido(null)).isFalse();
+    }
+
+    @Test
+    @DisplayName("foto enviada vai para o storage; a chave nunca vem do corpo")
+    void fotoVaiParaOStorage() {
+        when(fotoStorage.salvar(any(), any())).thenReturn("chave-gerada");
+
+        PessoaAutorizadaResponse resposta = service.create(new PessoaAutorizadaRequest(
+                null, "Avo Rita", null, null, null, null, null, "data:image/jpeg;base64,AAEC", null,
+                true, null, null, null));
+
+        assertThat(resposta.fotoKey()).isEqualTo("chave-gerada");
+        org.mockito.Mockito.verify(fotoStorage).salvar(TENANT, new byte[] {0, 1, 2});
     }
 }

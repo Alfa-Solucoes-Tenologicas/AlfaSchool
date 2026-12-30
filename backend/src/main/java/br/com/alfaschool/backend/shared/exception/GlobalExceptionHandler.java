@@ -48,6 +48,14 @@ public class GlobalExceptionHandler {
                 .body(ApiResponse.of(status, exception.getReason() == null ? "Erro inesperado" : exception.getReason(), null));
     }
 
+    /** 409 com a lista: a tela de login monta a escolha a partir de `data`. */
+    @ExceptionHandler(br.com.alfaschool.backend.application.auth.EscolaAmbiguaException.class)
+    public ResponseEntity<ApiResponse<Object>> handleEscolaAmbigua(
+            br.com.alfaschool.backend.application.auth.EscolaAmbiguaException ex) {
+        return ResponseEntity.status(HttpStatus.CONFLICT)
+                .body(ApiResponse.of(409, ex.getMessage(), ex.getEscolas()));
+    }
+
     /** Rota inexistente. Precisa ser 404 para o frontend distinguir de falha. */
     @ExceptionHandler(NoResourceFoundException.class)
     public ResponseEntity<ApiResponse<Object>> handleRotaInexistente(NoResourceFoundException ex) {

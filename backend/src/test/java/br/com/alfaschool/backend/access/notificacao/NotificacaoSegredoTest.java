@@ -148,4 +148,12 @@ class NotificacaoSegredoTest {
 
         assertThat(existente.temSegredo()).isFalse();
     }
+
+    @Test
+    @DisplayName("senha escrita na configuracao aberta e' recusada, porque ela volta para a tela")
+    void senhaNaConfiguracaoAbertaERecusada() {
+        org.assertj.core.api.Assertions.assertThatThrownBy(() -> service.criar(new NotificacaoConfigRequest(CanalNotificacao.EMAIL, "smtp",
+                "escola@exemplo.com", "{\"host\":\"smtp.exemplo.com\",\"senha\":\"abc\"}", null, 500, true)))
+                .isInstanceOf(org.springframework.web.server.ResponseStatusException.class);
+    }
 }

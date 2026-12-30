@@ -7,15 +7,12 @@ import br.com.alfaschool.backend.shared.web.Paginacao;
 import jakarta.validation.Valid;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.domain.Page;
-import org.springframework.data.domain.PageImpl;
-import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Sort;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.web.bind.annotation.*;
 
-import java.util.List;
 import java.util.UUID;
 
 @RestController
@@ -35,24 +32,15 @@ public class AvaliacaoController {
             @RequestParam(required = false) UUID disciplinaId,
             @RequestParam(required = false) String periodo,
             @RequestParam(required = false) String status,
+            @RequestParam(required = false) String tipo,
             @RequestParam(defaultValue = "0") int page,
             @RequestParam(defaultValue = "20") int size) {
 
-        // If any filter is active, use the search method
-        if (turmaId != null || disciplinaId != null || periodo != null || status != null) {
-            if (turmaId != null && disciplinaId != null && periodo == null && status == null) {
-                // Exact turma+disciplina match (used by NotasPage)
-                List<AvaliacaoResponse> items = avaliacaoService.listByTurmaAndDisciplina(turmaId, disciplinaId);
-                return ResponseEntity.ok(ApiResponse.of(200, "Avaliações",
-                        new PageImpl<>(items, PageRequest.of(0, Math.max(items.size(), 1)), items.size())));
-            }
-            Pageable pageRequest = Paginacao.de(page, size, Sort.by("dataAvaliacao").descending());
-            return ResponseEntity.ok(ApiResponse.of(200, "Avaliações",
-                    avaliacaoService.search(turmaId, disciplinaId, periodo, status, pageRequest)));
-        }
-
+        // O id desempata: sem ele, avaliacoes da mesma data (ou sem data) trocam
+        // de lugar entre as paginas, e uma delas some da lista.
+        Pageable pagina = Paginacao.de(page, size, Sort.by("dataAvaliacao").descending().and(Sort.by("id")));
         return ResponseEntity.ok(ApiResponse.of(200, "Avaliações",
-                avaliacaoService.list(Paginacao.de(page, size, Sort.by("dataAvaliacao").descending()))));
+                avaliacaoService.search(turmaId, disciplinaId, periodo, status, tipo, pagina)));
     }
 
     @GetMapping("/{id}")

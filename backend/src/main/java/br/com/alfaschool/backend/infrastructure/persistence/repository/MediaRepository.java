@@ -44,4 +44,8 @@ public interface MediaRepository extends JpaRepository<Media, UUID> {
     // Contagem por situação
     @Query("SELECT COUNT(m) FROM Media m WHERE m.tenantId = :tenantId AND m.turmaId = :turmaId AND m.situacao = :situacao AND m.deleted = false")
     long countByTurmaAndSituacao(@Param("tenantId") UUID tenantId, @Param("turmaId") UUID turmaId, @Param("situacao") SituacaoAluno situacao);
+
+    // Todas as médias (cada período e a do ano) da matrícula na disciplina
+    List<Media> findByTenantIdAndMatriculaIdAndDisciplinaIdAndDeletedFalse(
+            UUID tenantId, UUID matriculaId, UUID disciplinaId);
 }

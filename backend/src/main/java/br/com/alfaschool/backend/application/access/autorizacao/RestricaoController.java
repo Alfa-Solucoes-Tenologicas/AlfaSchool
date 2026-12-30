@@ -98,9 +98,11 @@ public class RestricaoController {
     @PostMapping("/{id}/encerrar")
     @PreAuthorize("isAuthenticated() and @moduloGuard.has('ACCESS') "
             + "and hasAuthority('PERM_ACESSO_RESTRICOES_GERIR')")
-    public ResponseEntity<ApiResponse<RestricaoResponse>> encerrar(@PathVariable UUID id) {
+    public ResponseEntity<ApiResponse<RestricaoResponse>> encerrar(
+            @PathVariable UUID id,
+            @Valid @RequestBody(required = false) br.com.alfaschool.backend.application.access.autorizacao.dto.MotivoOpcionalRequest corpo) {
         return ResponseEntity.ok(ApiResponse.of(200, "Restrição encerrada com sucesso",
-                restricaoService.encerrar(id)));
+                restricaoService.encerrar(id, corpo == null ? null : corpo.motivo())));
     }
 
     @DeleteMapping("/{id}")

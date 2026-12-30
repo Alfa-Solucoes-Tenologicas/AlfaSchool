@@ -9,6 +9,7 @@ import { ConfirmarModal } from "../../components/access/ConfirmarModal";
 import { DiasSemanaChips } from "../../components/access/DiasSemanaChips";
 import { nomesDosDias, diasParaCsv, diasDeCsv } from "../../utils/diasSemana";
 import { horaParaMinutos, formatarData, formatarHora } from "../../utils/tempo";
+import { useRefAtual } from "../../hooks/useRefAtual";
 import "../../styles/accessCadastros.css";
 
 const PAGE_SIZE = 20;
@@ -89,11 +90,12 @@ export function TurmaSalasPage() {
     },
     [filtroTurma, filtroSala]
   );
+  const carregarAtual = useRefAtual(carregar);
 
   useEffect(() => {
     carregar(0);
-    carregarAuxiliar("/turmas?size=300").then(setTurmas);
-    carregarAuxiliar("/access/salas?size=300").then(setSalas);
+    carregarAuxiliar("/turmas", (mensagem) => setFeedback({ tipo: "erro", mensagem })).then(setTurmas);
+    carregarAuxiliar("/access/salas", (mensagem) => setFeedback({ tipo: "erro", mensagem })).then(setSalas);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
@@ -285,7 +287,7 @@ export function TurmaSalasPage() {
               onClick={() => {
                 setFiltroTurma("");
                 setFiltroSala("");
-                setTimeout(() => carregar(0), 0);
+                setTimeout(() => carregarAtual.current(0), 0);
               }}
             >
               Limpar

@@ -170,7 +170,7 @@ public class RetiradaService {
                     ocorrenciaPort.registrar(new RegistrarOcorrenciaEvent(
                             tenantId, evento.unitId(), TipoOcorrencia.RESTRICAO_JUDICIAL,
                             GravidadeOcorrencia.CRITICA, alunoId, pessoaId,
-                            evento.portariaId(), evento.dispositivoId(), null,
+                            evento.dispositivoId(), evento.eventoId(), null,
                             "Pessoa com restricao judicial vigente foi identificada na portaria. "
                           + "Nenhuma retirada foi aberta."));
                 }
@@ -240,6 +240,7 @@ public class RetiradaService {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST,
                     "Informe quem esta retirando o aluno");
         }
+        contextoAlunoPort.exigirDoTenant(tenantId, request.alunoId(), request.unitId(), request.portariaId());
         if (jaTemRetiradaAberta(tenantId, request.alunoId())) {
             throw new ResponseStatusException(HttpStatus.CONFLICT,
                     "Ja existe uma retirada em aberto para este aluno");
@@ -256,31 +257,24 @@ public class RetiradaService {
         // este caminho. Qualquer outro motivo (sem autorizacao, vencida,
         // fora do horario) a coordenacao pode assumir, e o motivo real vai
         // para a ocorrencia em vez de se perder.
-        AutorizacaoPort.Veredito veredito = null;
-        if (request.pessoaAutorizadaId() != null) {
-            AutorizacaoPort autorizacao = autorizacaoPort.getIfAvailable();
-            if (autorizacao == null) {
-                // Falha fechada: sem o modulo no ar nao ha como saber se
-                // existe restricao, e assumir que nao existe e' o erro que
-                // este sistema nao pode cometer.
-                log.error("Modulo de autorizacao indisponivel: retirada manual recusada (tenant {})", tenantId);
-                throw new ResponseStatusException(HttpStatus.SERVICE_UNAVAILABLE,
-                        "Nao foi possivel verificar restricoes. A retirada manual nao pode ser aberta agora.");
-            }
-            veredito = autorizacao.verificar(request.alunoId(), request.pessoaAutorizadaId(), agora);
-            if (veredito.restricaoJudicial()) {
-                log.warn("Retirada manual BLOQUEADA por restricao judicial: aluno {} pessoa {} operador {}",
-                        request.alunoId(), request.pessoaAutorizadaId(), userId);
-                ocorrenciaPort.registrar(new RegistrarOcorrenciaEvent(
-                        tenantId, request.unitId(), TipoOcorrencia.RESTRICAO_JUDICIAL,
-                        GravidadeOcorrencia.CRITICA,
-                        request.alunoId(), request.pessoaAutorizadaId(), null, null, null,
-                        "Tentativa de retirada manual de aluno com restricao judicial vigente. Motivo informado: "
-                                + request.motivo()));
-                throw new ResponseStatusException(HttpStatus.FORBIDDEN,
-                        "Esta pessoa tem restricao judicial vigente para este aluno. "
-                      + "A retirada nao pode ser liberada por nenhum caminho.");
-            }
+        AutorizacaoPort.Veredito veredito = conferirRestricao(request.alunoId(), request.pessoaAutorizadaId(),
+                request.retiradoPorNome(), request.retiradoPorDocumento(), agora);
+        if (veredito.restricaoJudicial()) {
+            log.warn("Retirada manual BLOQUEADA por restricao judicial: aluno {} pessoa {} operador {}",
+                    request.alunoId(), request.pessoaAutorizadaId(), userId);
+            ocorrenciaPort.registrar(new RegistrarOcorrenciaEvent(
+                    tenantId, request.unitId(), TipoOcorrencia.RESTRICAO_JUDICIAL,
+                    GravidadeOcorrencia.CRITICA,
+                    request.alunoId(), request.pessoaAutorizadaId(), null, null, null,
+                    "Tentativa de retirada manual de aluno com restricao judicial vigente. Motivo informado: "
+                            + request.motivo()));
+            throw new ResponseStatusException(HttpStatus.FORBIDDEN,
+                    "Esta pessoa tem restricao judicial vigente para este aluno. "
+                  + "A retirada nao pode ser liberada por nenhum caminho.");
+        }
+        if (veredito.codigo() == AutorizacaoPort.MotivoNegativa.PESSOA_NAO_ENCONTRADA) {
+            // Id que nao e' desta escola nao pode ser gravado na retirada.
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Pessoa autorizada invalida");
         }
         ContextoAlunoPort.ContextoAluno contexto = contextoAlunoPort.contextoDe(tenantId, request.alunoId(), agora);
         UUID unitId = request.unitId() != null ? request.unitId() : contexto.unitId();
@@ -298,9 +292,8 @@ public class RetiradaService {
         retirada.setSolicitadoEm(agora);
         retirada.setRetiradaManual(true);
         retirada.setMotivo(request.motivo());
-        // Sem coluna propria para o nome/documento de quem retira quando a
-        // pessoa nao esta' cadastrada: fica na observacao ate' o schema ter
-        // retirado_por_nome / retirado_por_documento.
+        retirada.setRetiradoPorNome(aparar(request.retiradoPorNome()));
+        retirada.setRetiradoPorDocumento(aparar(request.retiradoPorDocumento()));
         retirada.setObservacao(montarObservacaoManual(request));
         retirada.setCreatedBy(userId);
         AccRetirada salva = retiradaRepository.save(retirada);
@@ -312,7 +305,7 @@ public class RetiradaService {
         // era e' excecao assumida por alguem, e a ocorrencia precisa dizer
         // qual era o impedimento — senao a coordenacao revisa um alarme sem
         // saber o que aconteceu.
-        boolean semAutorizacao = veredito != null && !veredito.permitido();
+        boolean semAutorizacao = request.pessoaAutorizadaId() != null && !veredito.permitido();
         ocorrenciaPort.registrar(new RegistrarOcorrenciaEvent(
                 tenantId, unitId, TipoOcorrencia.RETIRADA_MANUAL,
                 semAutorizacao ? GravidadeOcorrencia.ALTA : GravidadeOcorrencia.MEDIA,
@@ -320,6 +313,52 @@ public class RetiradaService {
                 "Retirada manual aberta pela coordenacao: " + request.motivo()
                         + (semAutorizacao ? " | Impedimento assumido: " + veredito.motivo() : "")));
         return salva;
+    }
+
+    /**
+     * Acrescenta sem apagar: na retirada manual a observacao carrega quem
+     * levou a crianca, e a nota da entrega nao pode sobrescrever isso.
+     */
+    private static String acrescentar(String atual, String nova) {
+        return atual == null || atual.isBlank() ? nova.trim() : atual + " | " + nova.trim();
+    }
+
+    private static String aparar(String valor) {
+        return valor == null || valor.isBlank() ? null : valor.trim();
+    }
+
+    /**
+     * Veredito sobre quem vai levar a crianca, tenha ela cadastro ou nao.
+     *
+     * Falha fechada: sem o modulo no ar, ou com a verificacao quebrada, nao
+     * ha como saber se existe restricao — e assumir que nao existe e' o erro
+     * que este sistema nao pode cometer. Responde 503 e nada muda.
+     */
+    private AutorizacaoPort.Veredito conferirRestricao(UUID alunoId, UUID pessoaAutorizadaId,
+                                                       String nome, String documento, Instant momento) {
+        AutorizacaoPort autorizacao = autorizacaoPort.getIfAvailable();
+        AutorizacaoPort.Veredito veredito = null;
+        if (autorizacao != null) {
+            try {
+                if (pessoaAutorizadaId != null) {
+                    veredito = autorizacao.verificar(alunoId, pessoaAutorizadaId, momento);
+                } else {
+                    veredito = autorizacao.restricaoPorIdentificacao(alunoId, nome, documento, momento)
+                            ? AutorizacaoPort.Veredito.negar(AutorizacaoPort.MotivoNegativa.RESTRICAO_JUDICIAL,
+                                    "Restricao judicial vigente")
+                            : AutorizacaoPort.Veredito.permitir(null);
+                }
+            } catch (RuntimeException e) {
+                log.error("Falha ao verificar restricao do aluno {}", alunoId, e);
+            }
+        }
+        if (veredito == null || veredito.codigo() == AutorizacaoPort.MotivoNegativa.ERRO_INTERNO) {
+            log.error("Verificacao de restricao indisponivel: operacao recusada (aluno {})", alunoId);
+            throw new ResponseStatusException(HttpStatus.SERVICE_UNAVAILABLE,
+                    "Não foi possível verificar se há restrição judicial. "
+                  + "A criança não pode ser liberada agora: tente de novo ou acione a coordenacao.");
+        }
+        return veredito;
     }
 
     private String montarObservacaoManual(RetiradaManualRequest request) {
@@ -418,27 +457,22 @@ public class RetiradaService {
         // escola — a mae liga, a secretaria cadastra a restricao, e a fila
         // ja' estava aberta. Sem reconferir aqui, a restricao so' valeria
         // para a proxima retirada, e a de hoje sairia pela porta.
-        if (retirada.getPessoaAutorizadaId() != null) {
-            AutorizacaoPort autorizacao = autorizacaoPort.getIfAvailable();
-            if (autorizacao != null) {
-                AutorizacaoPort.Veredito veredito = autorizacao.verificar(
-                        retirada.getAlunoId(), retirada.getPessoaAutorizadaId(), Instant.now());
-                if (veredito.restricaoJudicial()) {
-                    log.warn("Entrega BLOQUEADA por restricao judicial registrada apos a abertura: "
-                            + "retirada {} aluno {} pessoa {}",
-                            retirada.getId(), retirada.getAlunoId(), retirada.getPessoaAutorizadaId());
-                    ocorrenciaPort.registrar(new RegistrarOcorrenciaEvent(
-                            retirada.getTenantId(), retirada.getUnitId(),
-                            TipoOcorrencia.RESTRICAO_JUDICIAL, GravidadeOcorrencia.CRITICA,
-                            retirada.getAlunoId(), retirada.getPessoaAutorizadaId(), null, null,
-                            retirada.getId(),
-                            "Restricao judicial vigente no momento da entrega. A entrega foi bloqueada "
-                          + "e a retirada permanece aberta para decisao da coordenacao."));
-                    throw new ResponseStatusException(HttpStatus.FORBIDDEN,
-                            "Restricao judicial vigente para esta pessoa. A entrega nao pode ser concluida. "
-                          + "Acione a coordenacao.");
-                }
-            }
+        if (conferirRestricao(retirada.getAlunoId(), retirada.getPessoaAutorizadaId(),
+                retirada.getRetiradoPorNome(), retirada.getRetiradoPorDocumento(), Instant.now())
+                .restricaoJudicial()) {
+            log.warn("Entrega BLOQUEADA por restricao judicial registrada apos a abertura: "
+                    + "retirada {} aluno {} pessoa {}",
+                    retirada.getId(), retirada.getAlunoId(), retirada.getPessoaAutorizadaId());
+            ocorrenciaPort.registrar(new RegistrarOcorrenciaEvent(
+                    retirada.getTenantId(), retirada.getUnitId(),
+                    TipoOcorrencia.RESTRICAO_JUDICIAL, GravidadeOcorrencia.CRITICA,
+                    retirada.getAlunoId(), retirada.getPessoaAutorizadaId(), null, null,
+                    retirada.getId(),
+                    "Restricao judicial vigente no momento da entrega. A entrega foi bloqueada "
+                  + "e a retirada permanece aberta para decisao da coordenacao."));
+            throw new ResponseStatusException(HttpStatus.FORBIDDEN,
+                    "Restricao judicial vigente para esta pessoa. A entrega nao pode ser concluida. "
+                  + "Acione a coordenacao.");
         }
 
         StatusRetirada anterior = retirada.getStatus();
@@ -446,7 +480,7 @@ public class RetiradaService {
         retirada.setEntregueEm(Instant.now());
         retirada.setEntreguePorUserId(userId);
         if (request != null && request.observacao() != null && !request.observacao().isBlank()) {
-            retirada.setObservacao(request.observacao());
+            retirada.setObservacao(acrescentar(retirada.getObservacao(), request.observacao()));
         }
         return salvarEPublicar(retirada, anterior);
     }
@@ -525,7 +559,7 @@ public class RetiradaService {
 
         retirada.setSaidaEm(momento);
         if (request != null && request.observacao() != null && !request.observacao().isBlank()) {
-            retirada.setObservacao(request.observacao());
+            retirada.setObservacao(acrescentar(retirada.getObservacao(), request.observacao()));
         }
         retirada.setUpdatedBy(userId);
         AccRetirada salva = retiradaRepository.save(retirada);
@@ -695,6 +729,13 @@ public class RetiradaService {
         try {
             Map<String, String> variaveis = new HashMap<>();
             variaveis.put("ordemChegada", String.valueOf(retirada.getOrdemChegada()));
+            // O texto do aviso usa quem chegou e quando. Sem isto a familia
+            // recebia " chegou a escola as  para retirar Maria".
+            var quando = retirada.getSolicitadoEm().atZone(RetiradaLookupJdbc.ZONA);
+            variaveis.put("hora", quando.format(java.time.format.DateTimeFormatter.ofPattern("HH:mm")));
+            variaveis.put("data", quando.format(java.time.format.DateTimeFormatter.ofPattern("dd/MM/yyyy")));
+            String pessoa = contextoAlunoPort.nomeDaPessoa(retirada.getTenantId(), retirada.getPessoaAutorizadaId());
+            variaveis.put("pessoa", pessoa == null || pessoa.isBlank() ? "Uma pessoa autorizada" : pessoa);
             notificacao.enfileirar(
                     retirada.getTenantId(),
                     EventoNotificacao.RETIRADA_SOLICITADA,

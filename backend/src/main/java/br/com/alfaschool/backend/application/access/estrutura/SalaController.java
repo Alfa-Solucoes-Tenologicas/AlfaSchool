@@ -44,11 +44,12 @@ public class SalaController {
             + "and hasAuthority('PERM_ACESSO_ESTRUTURA_GERIR')")
     public ResponseEntity<ApiResponse<Page<SalaResponse>>> list(
             @RequestParam(required = false) UUID unitId,
+            @RequestParam(required = false) String q,
             @RequestParam(defaultValue = "0") int page,
             @RequestParam(defaultValue = "20") int size) {
         Pageable pageable = Paginacao.de(page, size, Sort.by("nome").ascending());
         return ResponseEntity.ok(ApiResponse.of(200, "Salas listadas com sucesso",
-                salaService.list(unitId, pageable)));
+                salaService.list(unitId, q, pageable)));
     }
 
     @GetMapping("/zona/{zonaId}")

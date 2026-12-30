@@ -50,11 +50,14 @@ public class AutorizacaoRetiradaService {
     private final AccAutorizacaoHistoricoRepository historicoRepository;
     private final AccPessoaAutorizadaRepository pessoaRepository;
     private final AlunoRepository alunoRepository;
+    private final br.com.alfaschool.backend.application.access.shared.NomesJdbc nomes;
 
     public AutorizacaoRetiradaService(AccAutorizacaoRetiradaRepository autorizacaoRepository,
                                       AccAutorizacaoHistoricoRepository historicoRepository,
                                       AccPessoaAutorizadaRepository pessoaRepository,
-                                      AlunoRepository alunoRepository) {
+                                      AlunoRepository alunoRepository,
+                                      br.com.alfaschool.backend.application.access.shared.NomesJdbc nomes) {
+        this.nomes = nomes;
         this.autorizacaoRepository = autorizacaoRepository;
         this.historicoRepository = historicoRepository;
         this.pessoaRepository = pessoaRepository;
@@ -71,61 +74,33 @@ public class AutorizacaoRetiradaService {
      * uma escola repete aluno e pessoa com frequencia.
      */
     public Page<AutorizacaoRetiradaResponse> listar(UUID alunoId, StatusAutorizacao status,
-                                                    String q, Pageable pageable) {
+                                                    OrigemAutorizacao origem, String q, Pageable pageable) {
         UUID tenantId = ContextoAtual.tenantObrigatorio();
-        Page<AutorizacaoRetirada> pagina = autorizacaoRepository.buscar(tenantId, alunoId, status, pageable);
+        Page<AutorizacaoRetirada> pagina = autorizacaoRepository.buscar(tenantId, alunoId, status, origem,
+                q == null || q.isBlank() ? null : q.trim(), pageable);
 
-        var alunoIds = pagina.getContent().stream().map(AutorizacaoRetirada::getAlunoId)
-                .filter(java.util.Objects::nonNull).distinct().toList();
-        var pessoaIds = pagina.getContent().stream().map(AutorizacaoRetirada::getPessoaAutorizadaId)
-                .filter(java.util.Objects::nonNull).distinct().toList();
-
-        var alunos = alunoIds.isEmpty() ? java.util.Map.<UUID, String>of()
-                : alunoRepository.findAllById(alunoIds).stream()
-                    .collect(java.util.stream.Collectors.toMap(a -> a.getId(), a -> a.getNome()));
-        var pessoas = pessoaIds.isEmpty() ? java.util.Map.<UUID, PessoaAutorizada>of()
-                : pessoaRepository.findAllById(pessoaIds).stream()
-                    .collect(java.util.stream.Collectors.toMap(pa -> pa.getId(), pa -> pa));
-
-        var linhas = pagina.getContent().stream()
-                .map(a -> {
-                    PessoaAutorizada pa = pessoas.get(a.getPessoaAutorizadaId());
-                    return AutorizacaoRetiradaResponse.from(a, alunos.get(a.getAlunoId()),
-                            pa == null ? null : pa.getNome(),
-                            pa == null ? null : pa.getParentesco());
-                })
-                // A busca textual roda sobre os nomes ja resolvidos: procurar
-                // no banco exigiria join com duas tabelas de outras fatias.
-                .filter(r -> q == null || q.isBlank()
-                        || contem(r.alunoNome(), q) || contem(r.pessoaNome(), q))
-                .toList();
+        var linhas = comNomes(tenantId, pagina.getContent());
 
         return new org.springframework.data.domain.PageImpl<>(linhas, pageable,
-                (q == null || q.isBlank()) ? pagina.getTotalElements() : linhas.size());
-    }
-
-    private static boolean contem(String valor, String termo) {
-        return valor != null && valor.toLowerCase().contains(termo.trim().toLowerCase());
+                pagina.getTotalElements());
     }
 
     public List<AutorizacaoRetiradaResponse> listarPorAluno(UUID alunoId) {
         UUID tenantId = ContextoAtual.tenantObrigatorio();
-        return autorizacaoRepository.findByTenantIdAndAlunoIdAndDeletedFalse(tenantId, alunoId)
+        return comNomes(tenantId, autorizacaoRepository.findByTenantIdAndAlunoIdAndDeletedFalse(tenantId, alunoId)
                 .stream()
                 .sorted(Comparator.comparing(AutorizacaoRetirada::getCreatedAt,
                         Comparator.nullsLast(Comparator.reverseOrder())))
-                .map(AutorizacaoRetiradaResponse::from)
-                .toList();
+                .toList());
     }
 
     public List<AutorizacaoRetiradaResponse> listarPorPessoa(UUID pessoaAutorizadaId) {
         UUID tenantId = ContextoAtual.tenantObrigatorio();
-        return autorizacaoRepository.findByTenantIdAndPessoaAutorizadaIdAndDeletedFalse(tenantId, pessoaAutorizadaId)
+        return comNomes(tenantId, autorizacaoRepository.findByTenantIdAndPessoaAutorizadaIdAndDeletedFalse(tenantId, pessoaAutorizadaId)
                 .stream()
                 .sorted(Comparator.comparing(AutorizacaoRetirada::getCreatedAt,
                         Comparator.nullsLast(Comparator.reverseOrder())))
-                .map(AutorizacaoRetiradaResponse::from)
-                .toList();
+                .toList());
     }
 
     public AutorizacaoRetiradaResponse findById(UUID id) {
@@ -135,9 +110,12 @@ public class AutorizacaoRetiradaService {
     public List<AutorizacaoHistoricoResponse> historico(UUID autorizacaoId) {
         UUID tenantId = ContextoAtual.tenantObrigatorio();
         carregar(autorizacaoId, tenantId);
-        return historicoRepository.findByTenantIdAndAutorizacaoIdOrderByCreatedAtAsc(tenantId, autorizacaoId)
-                .stream()
-                .map(AutorizacaoHistoricoResponse::from)
+        List<AutorizacaoHistorico> linhas = historicoRepository
+                .findByTenantIdAndAutorizacaoIdOrderByCreatedAtAsc(tenantId, autorizacaoId);
+        var usuarios = nomes.usuarios(tenantId, linhas.stream().map(AutorizacaoHistorico::getUserId).toList());
+        return linhas.stream()
+                .map(h -> AutorizacaoHistoricoResponse.from(h,
+                        h.getUserId() == null ? null : usuarios.get(h.getUserId())))
                 .toList();
     }
 
@@ -199,7 +177,10 @@ public class AutorizacaoRetiradaService {
                     "Autorização revogada não pode ser editada; crie uma nova");
         }
         aplicarJanela(autorizacao, request);
-        autorizacao.setDocumentoKey(request.documentoKey());
+        if (request.documentoKey() != null) {
+            // Nulo nao apaga: a tela nem recebe a chave de volta para reenviar.
+            autorizacao.setDocumentoKey(request.documentoKey().isBlank() ? null : request.documentoKey());
+        }
         autorizacao.setObservacao(request.observacao());
         return AutorizacaoRetiradaResponse.from(autorizacaoRepository.save(autorizacao));
     }
@@ -214,9 +195,21 @@ public class AutorizacaoRetiradaService {
                     "Somente autorização pendente pode ser aprovada");
         }
         // Aprovar uma temporaria ja vencida so cria falsa sensacao de liberacao.
-        if (autorizacao.getVigenciaFim() != null && autorizacao.getVigenciaFim().isBefore(LocalDate.now())) {
+        if (autorizacao.getVigenciaFim() != null && autorizacao.getVigenciaFim().isBefore(LocalDate.now(AutorizacaoConsultaService.FUSO_ESCOLA))) {
             throw new ResponseStatusException(HttpStatus.CONFLICT,
                     "Autorização já está fora da vigência; ajuste a vigência antes de aprovar");
+        }
+        // A pessoa pedida pela familia nasce sem permissao de retirar, e "quem
+        // concede e' a escola, na aprovacao". Sem este passo o pedido ficava
+        // aprovado e a portaria recusava a pessoa assim mesmo. As outras duas
+        // permissoes sao independentes e continuam como estao (regra 2).
+        if (autorizacao.getOrigem() == OrigemAutorizacao.PORTAL) {
+            pessoaRepository.findByIdAndTenantIdAndDeletedFalse(autorizacao.getPessoaAutorizadaId(), tenantId)
+                    .filter(p -> !p.isPodeRetirar())
+                    .ifPresent(p -> {
+                        p.setPodeRetirar(true);
+                        pessoaRepository.save(p);
+                    });
         }
         return transicionar(autorizacao, AcaoAutorizacao.APROVACAO, StatusAutorizacao.ATIVA, motivo, ip, true);
     }
@@ -242,7 +235,7 @@ public class AutorizacaoRetiradaService {
             throw new ResponseStatusException(HttpStatus.CONFLICT,
                     "Somente autorização suspensa pode ser reativada");
         }
-        if (autorizacao.getVigenciaFim() != null && autorizacao.getVigenciaFim().isBefore(LocalDate.now())) {
+        if (autorizacao.getVigenciaFim() != null && autorizacao.getVigenciaFim().isBefore(LocalDate.now(AutorizacaoConsultaService.FUSO_ESCOLA))) {
             throw new ResponseStatusException(HttpStatus.CONFLICT,
                     "Autorização já está fora da vigência; ajuste a vigência antes de reativar");
         }
@@ -374,5 +367,28 @@ public class AutorizacaoRetiradaService {
     private AutorizacaoRetirada carregar(UUID id, UUID tenantId) {
         return autorizacaoRepository.findByIdAndTenantIdAndDeletedFalse(id, tenantId)
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Autorização não encontrada"));
+    }
+
+    private List<AutorizacaoRetiradaResponse> comNomes(UUID tenantId, List<AutorizacaoRetirada> autorizacoes) {
+        var alunoIds = autorizacoes.stream().map(AutorizacaoRetirada::getAlunoId)
+                .filter(java.util.Objects::nonNull).distinct().toList();
+        var pessoaIds = autorizacoes.stream().map(AutorizacaoRetirada::getPessoaAutorizadaId)
+                .filter(java.util.Objects::nonNull).distinct().toList();
+
+        var alunos = alunoIds.isEmpty() ? java.util.Map.<UUID, String>of()
+                : alunoRepository.findAllById(alunoIds).stream()
+                    .collect(java.util.stream.Collectors.toMap(a -> a.getId(), a -> a.getNome()));
+        var pessoas = pessoaIds.isEmpty() ? java.util.Map.<UUID, PessoaAutorizada>of()
+                : pessoaRepository.findAllById(pessoaIds).stream()
+                    .collect(java.util.stream.Collectors.toMap(pa -> pa.getId(), pa -> pa));
+
+        return autorizacoes.stream()
+                .map(a -> {
+                    PessoaAutorizada pa = pessoas.get(a.getPessoaAutorizadaId());
+                    return AutorizacaoRetiradaResponse.from(a, alunos.get(a.getAlunoId()),
+                            pa == null ? null : pa.getNome(),
+                            pa == null ? null : pa.getParentesco());
+                })
+                .toList();
     }
 }

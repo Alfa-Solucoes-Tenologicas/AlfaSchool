@@ -23,6 +23,11 @@ import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
+import br.com.alfaschool.backend.shared.web.Paginacao;
+import org.springframework.data.domain.Page;
+import org.springframework.format.annotation.DateTimeFormat;
+
+import java.time.LocalDate;
 import java.time.Instant;
 import java.util.List;
 import java.util.UUID;
@@ -61,7 +66,7 @@ public class RetiradaController {
 
     @GetMapping("/{id}")
     @PreAuthorize("isAuthenticated() and @moduloGuard.has('ACCESS') "
-            + "and hasAuthority('PERM_ACESSO_PAINEL_VER')")
+            + "and hasAnyAuthority('PERM_ACESSO_PAINEL_VER','PERM_ACESSO_RELATORIOS_VER')")
     public ResponseEntity<ApiResponse<RetiradaDetalheResponse>> detalhe(@PathVariable UUID id) {
         UUID tenantId = ContextoAcesso.tenantObrigatorio();
         return ResponseEntity.ok(ApiResponse.of(200, "Retirada encontrada",
@@ -78,6 +83,26 @@ public class RetiradaController {
         UUID tenantId = ContextoAcesso.tenantObrigatorio();
         return ResponseEntity.ok(ApiResponse.of(200, "Historico de retiradas carregado com sucesso",
                 consultaService.historicoDoAluno(tenantId, alunoId, inicio, fim)));
+    }
+
+    /** O mesmo historico, paginado e com busca por texto. Datas no dia da escola, fim incluido. */
+    @GetMapping("/historico/paginado")
+    @PreAuthorize("isAuthenticated() and @moduloGuard.has('ACCESS') "
+            + "and hasAnyAuthority('PERM_ACESSO_PAINEL_VER','PERM_ACESSO_RELATORIOS_VER')")
+    public ResponseEntity<ApiResponse<Page<RetiradaFilaItem>>> historicoPaginado(
+            @RequestParam(required = false) UUID alunoId,
+            @RequestParam(required = false) UUID unitId,
+            @RequestParam(required = false) StatusRetirada status,
+            @RequestParam(required = false) String q,
+            @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate inicio,
+            @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate fim,
+            @RequestParam(defaultValue = "0") int page,
+            @RequestParam(defaultValue = "20") int size) {
+        UUID tenantId = ContextoAcesso.tenantObrigatorio();
+        return ResponseEntity.ok(ApiResponse.of(200, "Historico de retiradas carregado com sucesso",
+                consultaService.historicoPaginado(tenantId,
+                        new RetiradaConsultaService.HistoricoFiltro(alunoId, unitId, status, q, inicio, fim),
+                        Paginacao.de(page, size))));
     }
 
     // ---------------------------------------------------------------

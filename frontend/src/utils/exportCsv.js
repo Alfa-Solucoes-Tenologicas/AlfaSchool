@@ -1,3 +1,5 @@
+import { hojeIso } from "./tempo";
+
 /**
  * Exportação CSV sem dependência externa (Blob + download).
  * Separador ";" e BOM UTF-8 para o Excel em pt-BR abrir sem sujar acento.
@@ -5,7 +7,9 @@
 
 function escapar(valor) {
   if (valor === null || valor === undefined) return "";
-  const s = String(valor);
+  let s = String(valor);
+  // Nome digitado como "=..." viraria fórmula ao abrir no Excel.
+  if (/^[=+@\t\r]/.test(s) || /^-[^\d]/.test(s)) s = `'${s}`;
   if (/[";\n\r]/.test(s)) return `"${s.replace(/"/g, '""')}"`;
   return s;
 }
@@ -27,7 +31,7 @@ export function exportarCsv(nomeArquivo, colunas, linhas) {
   const blob = new Blob([conteudo], { type: "text/csv;charset=utf-8;" });
   const url = URL.createObjectURL(blob);
   const a = document.createElement("a");
-  const carimbo = new Date().toISOString().slice(0, 10);
+  const carimbo = hojeIso();
   a.href = url;
   a.download = `${nomeArquivo}-${carimbo}.csv`;
   document.body.appendChild(a);

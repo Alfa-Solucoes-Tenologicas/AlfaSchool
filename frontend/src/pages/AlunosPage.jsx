@@ -1,8 +1,11 @@
 import { useState, useEffect, useCallback, useRef } from "react";
+import { useSearchParams } from "react-router-dom";
 import { api } from "../services/api";
+import { lerFoto } from "../utils/foto";
 import { Modal } from "../components/Modal";
 import { Pagination } from "../components/Pagination";
 import { Icon } from "../components/Icon";
+import { usePermissao } from "../hooks/usePermissao";
 import { Feedback } from "../components/access/Feedback";
 import { ConfirmarModal } from "../components/access/ConfirmarModal";
 import { Avatar } from "../components/Avatar";
@@ -43,12 +46,16 @@ const EMPTY_LINK = {
 };
 
 export function AlunosPage() {
+  const { pode } = usePermissao();
+  const podeGerir = pode("ALUNOS_GERIR");
   const [items, setItems] = useState([]);
   const [total, setTotal] = useState(0);
   const [page, setPage] = useState(0);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
-  const [search, setSearch] = useState("");
+  const [params] = useSearchParams();
+  const busca = params.get("q") || "";
+  const [search, setSearch] = useState(busca);
   const [modalOpen, setModalOpen] = useState(false);
   const [editItem, setEditItem] = useState(null);
   const [form, setForm] = useState(EMPTY_FORM);
@@ -80,13 +87,13 @@ export function AlunosPage() {
 
   useEffect(() => () => clearTimeout(searchRespTimer.current), []);
 
-  const load = useCallback(async (p = 0) => {
+  const load = useCallback(async (p = 0, termo = search) => {
     setLoading(true);
     setError("");
     try {
-      const params = new URLSearchParams({ page: p, size: PAGE_SIZE });
-      if (search) params.set("q", search);
-      const data = await api.get(`/alunos?${params}`);
+      const query = new URLSearchParams({ page: p, size: PAGE_SIZE });
+      if (termo.trim()) query.set("q", termo.trim());
+      const data = await api.get(`/alunos?${query}`);
       setItems(data?.content || data || []);
       setTotal(data?.totalElements ?? (data?.content ?? data ?? []).length);
       setPage(p);
@@ -97,10 +104,13 @@ export function AlunosPage() {
     }
   }, [search]);
 
-  useEffect(() => { load(0); }, []);
+  // Chega da busca do topo com ?q=; muda sem desmontar a tela.
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  useEffect(() => { setSearch(busca); load(0, busca); }, [busca]);
 
   const loadLinkedResponsaveis = async (alunoId) => {
-    try {
+    // O professor vê o aluno, mas não a família: a API recusaria.
+    if (!pode("RESPONSAVEIS_VER")) return [];
       const data = await api.get(`/alunos/${alunoId}/responsaveis`);
       return (data || []).map((link) => ({
         responsavelId: link.responsavelId,
@@ -114,12 +124,10 @@ export function AlunosPage() {
         observacoes: link.observacoes || "",
         _linkId: link.id,
       }));
-    } catch {
-      return [];
-    }
   };
 
   const openNew = () => {
+    setErros({});
     setEditItem(null);
     setForm(EMPTY_FORM);
     setActiveTab("pessoal");
@@ -127,8 +135,17 @@ export function AlunosPage() {
   };
 
   const openEdit = async (item) => {
+    let responsaveis;
+    try {
+      responsaveis = await loadLinkedResponsaveis(item.id);
+    } catch (err) {
+      // Abrir com a lista vazia faria parecer que o aluno não tem ninguém —
+      // e a pessoa vincularia os pais de novo.
+      setFeedback({ tipo: "erro", mensagem: `Não foi possível abrir o cadastro: ${err.message}` });
+      return;
+    }
+    setErros({});
     setEditItem(item);
-    const responsaveis = await loadLinkedResponsaveis(item.id);
     setForm({
       nome: item.nome || "",
       cpf: item.cpf || "",
@@ -195,11 +212,16 @@ export function AlunosPage() {
         savedAluno = await api.put(`/alunos/${editItem.id}`, payload);
       } else {
         savedAluno = await api.post("/alunos", payload);
+        // A partir daqui ele existe. Se um vínculo falhar, "Salvar" de novo
+        // precisa editar este aluno, e não criar um segundo igual.
+        setEditItem(savedAluno);
       }
 
       const alunoId = savedAluno?.id || editItem?.id;
       if (alunoId && form.responsaveis.length > 0) {
-        await Promise.all(form.responsaveis.map((link) => {
+        // Um por vez, guardando o id de cada um que entrou: assim a nova
+        // tentativa só refaz o que faltou.
+        for (const [i, link] of form.responsaveis.entries()) {
           const linkPayload = {
             responsavelId: link.responsavelId,
             parentesco: link.parentesco,
@@ -210,13 +232,20 @@ export function AlunosPage() {
             principal: link.principal,
             observacoes: link.observacoes || null,
           };
-          return link._linkId
-            ? api.put(`/alunos/${alunoId}/responsaveis/${link._linkId}`, linkPayload)
-            : api.post(`/alunos/${alunoId}/responsaveis`, linkPayload);
-        }));
+          if (link._linkId) {
+            await api.put(`/alunos/${alunoId}/responsaveis/${link._linkId}`, linkPayload);
+          } else {
+            const criado = await api.post(`/alunos/${alunoId}/responsaveis`, linkPayload);
+            setForm((prev) => ({
+              ...prev,
+              responsaveis: prev.responsaveis.map((l, j) => (j === i ? { ...l, _linkId: criado?.id } : l)),
+            }));
+          }
+        }
       }
 
       setModalOpen(false);
+      setFeedback({ tipo: "sucesso", mensagem: "Aluno salvo." });
       load(page);
     } catch (err) {
       setFeedback({ tipo: "erro", mensagem: err.message });
@@ -237,12 +266,17 @@ export function AlunosPage() {
     }
   };
 
-  const handleFotoChange = (e) => {
-    const file = e.target.files[0];
-    if (!file) return;
-    const reader = new FileReader();
-    reader.onload = (ev) => setForm((prev) => ({ ...prev, foto: ev.target.result, removerFoto: false }));
-    reader.readAsDataURL(file);
+  const handleFotoChange = async (e) => {
+    const arquivo = e.target.files[0];
+    // Sem limpar, escolher o mesmo arquivo de novo não dispara o evento.
+    e.target.value = "";
+    if (!arquivo) return;
+    try {
+      const foto = await lerFoto(arquivo);
+      setForm((prev) => ({ ...prev, foto, removerFoto: false }));
+    } catch (err) {
+      setFeedback({ tipo: "erro", mensagem: err.message });
+    }
   };
 
   // Responsável search
@@ -252,8 +286,9 @@ export function AlunosPage() {
     try {
       const data = await api.get(`/responsaveis?q=${encodeURIComponent(q)}&page=0&size=10`);
       setSearchRespResults(data?.content || data || []);
-    } catch {
+    } catch (err) {
       setSearchRespResults([]);
+      setFeedback({ tipo: "erro", mensagem: err.message });
     } finally {
       setSearchRespLoading(false);
     }
@@ -338,7 +373,7 @@ export function AlunosPage() {
   const TABS = [
     { key: "pessoal", label: "Dados Pessoais" },
     { key: "endereco", label: "Endereço" },
-    { key: "responsavel", label: `Responsáveis${form.responsaveis.length > 0 ? ` (${form.responsaveis.length})` : ""}` },
+    ...(pode("RESPONSAVEIS_VER") ? [{ key: "responsavel", label: `Responsáveis${form.responsaveis.length > 0 ? ` (${form.responsaveis.length})` : ""}` }] : []),
     { key: "foto", label: "Foto" },
     { key: "saude", label: "Saúde" },
   ];
@@ -358,10 +393,12 @@ export function AlunosPage() {
           <h1 className="page-title">Alunos</h1>
           <p className="page-subtitle">Cadastro e gerenciamento de alunos</p>
         </div>
+        {podeGerir && (
         <button className="btn btn-brand" onClick={openNew}>
           <Icon name="Plus" size={14} />
           Novo Aluno
         </button>
+        )}
       </div>
 
       <div className="card">
@@ -376,7 +413,7 @@ export function AlunosPage() {
               <Icon name="Search" size={14} />
               Buscar
             </button>
-            <button className="btn btn-secondary" onClick={() => { setSearch(""); load(0); }}>
+            <button className="btn btn-secondary" onClick={() => { setSearch(""); load(0, ""); }}>
               Limpar
             </button>
           </div>
@@ -454,12 +491,14 @@ export function AlunosPage() {
                   </td>
                   <td>
                     <div className="td-actions">
-                      <button className="btn btn-ghost btn-sm" onClick={() => openEdit(item)} title="Editar" aria-label="Editar">
-                        <Icon name="Edit" size={13} />
+                      <button className="btn btn-ghost btn-sm" onClick={() => openEdit(item)} title={podeGerir ? "Editar" : "Ver cadastro"} aria-label={podeGerir ? "Editar" : "Ver cadastro"}>
+                        <Icon name={podeGerir ? "Edit" : "Eye"} size={13} />
                       </button>
+                      {podeGerir && (
                       <button className="btn btn-ghost btn-sm text-danger" onClick={() => setDeleteId(item.id)} title="Excluir" aria-label="Excluir">
                         <Icon name="Trash" size={13} />
                       </button>
+                      )}
                     </div>
                   </td>
                 </tr>
@@ -472,14 +511,18 @@ export function AlunosPage() {
 
       {/* Main Modal */}
       <Modal isOpen={modalOpen} onClose={() => setModalOpen(false)}
-        title={editItem ? "Editar Aluno" : "Novo Aluno"}
+        title={!podeGerir ? "Cadastro" : editItem ? "Editar Aluno" : "Novo Aluno"}
         size="lg"
         footer={
           <>
-            <button className="btn btn-secondary" onClick={() => setModalOpen(false)}>Cancelar</button>
-            <button className="btn btn-brand" onClick={save} disabled={saving}>
-              {saving ? "Salvando..." : "Salvar"}
+            <button className="btn btn-secondary" onClick={() => setModalOpen(false)}>
+              {podeGerir ? "Cancelar" : "Fechar"}
             </button>
+            {podeGerir && (
+              <button className="btn btn-brand" onClick={save} disabled={saving}>
+                {saving ? "Salvando..." : "Salvar"}
+              </button>
+            )}
           </>
         }
       >
@@ -491,7 +534,7 @@ export function AlunosPage() {
               </button>
             ))}
           </div>
-          <div className="tab-content">
+          <fieldset className="tab-content so-leitura" disabled={!podeGerir}>
             {activeTab === "pessoal" && (
               <div className="form-grid">
                 <div className="form-field">
@@ -789,7 +832,7 @@ export function AlunosPage() {
                 </div>
               </div>
             )}
-          </div>
+          </fieldset>
         </div>
       </Modal>
 

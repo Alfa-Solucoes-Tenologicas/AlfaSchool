@@ -144,4 +144,34 @@ public interface AccPresencaRepository extends JpaRepository<AccPresenca, UUID> 
     List<UUID> findAlunoIdsComPresencaNoPeriodo(@Param("tenantId") UUID tenantId,
                                                 @Param("inicio") LocalDate inicio,
                                                 @Param("fim") LocalDate fim);
+
+    /** Dias fora de todos os totais: a tela precisa dizer quantos sao. */
+    @Query("""
+            select count(p) from AccPresenca p
+            where p.tenantId = :tenantId
+              and p.data between :inicio and :fim
+              and p.status = br.com.alfaschool.backend.domain.access.shared.StatusPresenca.INCONSISTENTE
+              and p.deleted = false
+              and (:unitId is null or p.unitId = :unitId)
+              and (:semFiltroAluno = true or p.alunoId in :alunoIds)
+            """)
+    long contarInconsistentes(@Param("tenantId") UUID tenantId,
+                              @Param("inicio") LocalDate inicio,
+                              @Param("fim") LocalDate fim,
+                              @Param("unitId") UUID unitId,
+                              @Param("semFiltroAluno") boolean semFiltroAluno,
+                              @Param("alunoIds") List<UUID> alunoIds);
+
+    @Query("""
+            select count(p) from AccPresenca p
+            where p.tenantId = :tenantId
+              and p.data between :inicio and :fim
+              and p.congelada = true
+              and p.deleted = false
+              and (:unitId is null or p.unitId = :unitId)
+            """)
+    long contarCongeladas(@Param("tenantId") UUID tenantId,
+                          @Param("inicio") LocalDate inicio,
+                          @Param("fim") LocalDate fim,
+                          @Param("unitId") UUID unitId);
 }

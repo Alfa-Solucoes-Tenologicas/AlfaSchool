@@ -1,5 +1,8 @@
 package br.com.alfaschool.backend.application.turma;
 
+import br.com.alfaschool.backend.infrastructure.persistence.repository.AvaliacaoRepository;
+import br.com.alfaschool.backend.infrastructure.persistence.repository.ProfessorTurmaDisciplinaRepository;
+import br.com.alfaschool.backend.infrastructure.persistence.repository.MatriculaRepository;
 import br.com.alfaschool.backend.shared.TenantReferencia;
 import br.com.alfaschool.backend.infrastructure.persistence.repository.CursoRepository;
 import br.com.alfaschool.backend.infrastructure.persistence.repository.UnitRepository;
@@ -15,7 +18,6 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.server.ResponseStatusException;
 
-import java.util.List;
 import java.util.UUID;
 
 @Service
@@ -24,28 +26,27 @@ public class TurmaService {
     private final TurmaRepository turmaRepository;
     private final UnitRepository unitRepository;
     private final CursoRepository cursoRepository;
+    private final MatriculaRepository matriculaRepository;
+    private final ProfessorTurmaDisciplinaRepository vinculoRepository;
+    private final AvaliacaoRepository avaliacaoRepository;
 
     public TurmaService(TurmaRepository turmaRepository,
                         UnitRepository unitRepository,
-                        CursoRepository cursoRepository) {
+                        CursoRepository cursoRepository,
+                        MatriculaRepository matriculaRepository,
+                        ProfessorTurmaDisciplinaRepository vinculoRepository,
+                        AvaliacaoRepository avaliacaoRepository) {
+        this.matriculaRepository = matriculaRepository;
+        this.vinculoRepository = vinculoRepository;
+        this.avaliacaoRepository = avaliacaoRepository;
         this.turmaRepository = turmaRepository;
         this.unitRepository = unitRepository;
         this.cursoRepository = cursoRepository;
     }
 
-    public Page<TurmaResponse> list(String q, Pageable pageable) {
-        UUID tenantId = requiredTenant();
-        if (q != null && !q.isBlank()) {
-            return turmaRepository.findByTenantIdAndNomeContainingIgnoreCaseAndDeletedFalse(tenantId, q, pageable)
-                    .map(TurmaResponse::from);
-        }
-        return turmaRepository.findByTenantIdAndDeletedFalse(tenantId, pageable).map(TurmaResponse::from);
-    }
-
-    public List<TurmaResponse> listByCurso(UUID cursoId) {
-        UUID tenantId = requiredTenant();
-        return turmaRepository.findByTenantIdAndCursoIdAndDeletedFalse(tenantId, cursoId)
-                .stream().map(TurmaResponse::from).toList();
+    public Page<TurmaResponse> list(String q, UUID cursoId, Integer anoLetivo, Pageable pageable) {
+        return turmaRepository.search(requiredTenant(), q == null || q.isBlank() ? null : q.trim(),
+                cursoId, anoLetivo, pageable).map(TurmaResponse::from);
     }
 
     public TurmaResponse findById(UUID id) {
@@ -85,8 +86,23 @@ public class TurmaService {
         Turma turma = turmaRepository.findById(id)
                 .filter(t -> tenantId.equals(t.getTenantId()) && !Boolean.TRUE.equals(t.getDeleted()))
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Turma não encontrada"));
+        // Matricula de qualquer situacao, inclusive concluida: o boletim de quem ja'
+        // se formou ainda precisa da turma.
+        if (matriculaRepository.existsByTenantIdAndTurmaIdAndDeletedFalse(tenantId, id)) {
+            throw emUso("A turma tem matrículas. Transfira os alunos antes ou apenas encerre a turma.");
+        }
+        if (avaliacaoRepository.existsByTenantIdAndTurmaIdAndDeletedFalse(tenantId, id)) {
+            throw emUso("A turma tem avaliações cadastradas. Encerre a turma em vez de excluir.");
+        }
+        if (vinculoRepository.existsByTenantIdAndTurmaIdAndDeletedFalse(tenantId, id)) {
+            throw emUso("A turma tem professores vinculados. Remova os vínculos antes de excluir.");
+        }
         turma.setDeleted(true);
         turmaRepository.save(turma);
+    }
+
+    private static ResponseStatusException emUso(String motivo) {
+        return new ResponseStatusException(HttpStatus.CONFLICT, motivo);
     }
 
     private void applyRequest(Turma turma, TurmaRequest request) {
@@ -101,12 +117,12 @@ public class TurmaService {
         turma.setNome(request.nome().trim());
         turma.setCodigo(request.codigo() == null || request.codigo().isBlank() ? null : request.codigo().trim());
         turma.setAnoLetivo(request.anoLetivo());
-        turma.setTurno(request.turno() != null ? request.turno() : "manha");
+        turma.setTurno(request.turno() != null && !request.turno().isBlank() ? request.turno() : "manha");
         turma.setProfessorResponsavel(request.professorResponsavel());
         turma.setCapacidadeMaxima(request.capacidadeMaxima() != null ? request.capacidadeMaxima() : 40);
         turma.setDataInicio(request.dataInicio());
         turma.setDataFim(request.dataFim());
-        if (request.status() != null) turma.setStatus(request.status());
+        if (request.status() != null && !request.status().isBlank()) turma.setStatus(request.status());
         turma.setUnitId(request.unitId());
         if (request.ativa() != null) {
             turma.setAtiva(request.ativa());

@@ -1,5 +1,8 @@
 package br.com.alfaschool.backend.application.access.notificacao;
 
+import br.com.alfaschool.backend.application.access.shared.NomesJdbc;
+import br.com.alfaschool.backend.domain.access.shared.CanalNotificacao;
+import br.com.alfaschool.backend.domain.access.shared.TitularTipo;
 import br.com.alfaschool.backend.application.access.notificacao.dto.PreferenciaRequest;
 import br.com.alfaschool.backend.application.access.notificacao.dto.PreferenciaResponse;
 import br.com.alfaschool.backend.domain.access.notificacao.AccNotificacaoPreferencia;
@@ -12,6 +15,7 @@ import org.springframework.web.server.ResponseStatusException;
 
 import java.time.Instant;
 import java.util.List;
+import java.util.Map;
 import java.util.UUID;
 
 /**
@@ -27,7 +31,11 @@ public class NotificacaoPreferenciaService {
 
     private final AccNotificacaoPreferenciaRepository preferenciaRepository;
 
-    public NotificacaoPreferenciaService(AccNotificacaoPreferenciaRepository preferenciaRepository) {
+    private final NomesJdbc nomes;
+
+    public NotificacaoPreferenciaService(AccNotificacaoPreferenciaRepository preferenciaRepository,
+                                         NomesJdbc nomes) {
+        this.nomes = nomes;
         this.preferenciaRepository = preferenciaRepository;
     }
 
@@ -41,11 +49,18 @@ public class NotificacaoPreferenciaService {
     @Transactional
     public PreferenciaResponse salvar(PreferenciaRequest request) {
         UUID tenantId = tenantObrigatorio();
+        exigirTitular(tenantId, request.titularTipo(), request.titularId());
+        exigirDestino(request.canal(), request.destino());
 
         AccNotificacaoPreferencia preferencia = preferenciaRepository
-                .findFirstByTenantIdAndTitularTipoAndTitularIdAndCanalAndEventoIsNullAndDeletedFalse(
-                        tenantId, request.titularTipo(), request.titularId(), request.canal())
-                .filter(p -> request.evento() == null)
+                .findByTenantIdAndTitularTipoAndTitularIdAndDeletedFalse(
+                        tenantId, request.titularTipo(), request.titularId())
+                .stream()
+                // O evento entra na chave: salvar duas vezes a preferencia de
+                // um aviso especifico criava uma linha nova a cada vez, e o
+                // "desligado" da segunda convivia com o "ligado" da primeira.
+                .filter(p -> p.getCanal() == request.canal() && p.getEvento() == request.evento())
+                .findFirst()
                 .orElseGet(() -> {
                     AccNotificacaoPreferencia nova = new AccNotificacaoPreferencia();
                     nova.setTenantId(tenantId);
@@ -56,7 +71,7 @@ public class NotificacaoPreferenciaService {
                     return nova;
                 });
 
-        preferencia.setDestino(request.destino());
+        preferencia.setDestino(request.destino().trim());
         aplicarConsentimento(preferencia, Boolean.TRUE.equals(request.habilitado()));
 
         return PreferenciaResponse.from(preferenciaRepository.save(preferencia));
@@ -79,13 +94,37 @@ public class NotificacaoPreferenciaService {
         preferenciaRepository.save(preferencia);
     }
 
+    /** Preferencia de pessoa de outra escola faria o aviso sair para o contato errado. */
+    private void exigirTitular(UUID tenantId, TitularTipo tipo, UUID titularId) {
+        Map<UUID, String> achado = switch (tipo) {
+            case RESPONSAVEL -> nomes.responsaveis(tenantId, List.of(titularId));
+            case AUTORIZADA -> nomes.pessoasAutorizadas(tenantId, List.of(titularId));
+            case COLABORADOR -> nomes.usuarios(tenantId, List.of(titularId));
+            default -> Map.of();
+        };
+        if (!achado.containsKey(titularId)) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Destinatário inválido");
+        }
+    }
+
+    private void exigirDestino(CanalNotificacao canal, String destino) {
+        String valor = destino == null ? "" : destino.trim();
+        if (canal == CanalNotificacao.EMAIL && !valor.matches("[^@\\s]+@[^@\\s]+\\.[^@\\s]+")) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Informe um e-mail válido");
+        }
+        if (canal == CanalNotificacao.WHATSAPP && valor.replaceAll("\\D", "").length() < 10) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Informe o WhatsApp com DDD");
+        }
+    }
+
     private void aplicarConsentimento(AccNotificacaoPreferencia preferencia, boolean habilitado) {
         Instant agora = Instant.now();
         if (habilitado) {
             preferencia.setHabilitado(true);
             // So' carimbamos o opt-in na transicao; renovar o carimbo a cada
             // salvamento de tela falsificaria a data do consentimento.
-            if (preferencia.getOptInEm() == null) {
+            // Depois de uma revogacao, porem, e' um consentimento NOVO.
+            if (preferencia.getOptInEm() == null || preferencia.getOptOutEm() != null) {
                 preferencia.setOptInEm(agora);
             }
             preferencia.setOptOutEm(null);

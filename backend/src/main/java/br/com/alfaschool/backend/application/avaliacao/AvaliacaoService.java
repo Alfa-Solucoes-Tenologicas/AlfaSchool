@@ -2,7 +2,11 @@ package br.com.alfaschool.backend.application.avaliacao;
 
 import br.com.alfaschool.backend.application.avaliacao.dto.AvaliacaoRequest;
 import br.com.alfaschool.backend.application.avaliacao.dto.AvaliacaoResponse;
+import br.com.alfaschool.backend.application.diario.MediaService;
+import br.com.alfaschool.backend.application.nota.NotaService;
 import br.com.alfaschool.backend.domain.avaliacao.Avaliacao;
+import br.com.alfaschool.backend.domain.nota.Nota;
+import br.com.alfaschool.backend.infrastructure.persistence.repository.NotaRepository;
 import br.com.alfaschool.backend.infrastructure.persistence.repository.AvaliacaoRepository;
 import br.com.alfaschool.backend.infrastructure.persistence.repository.DisciplinaRepository;
 import br.com.alfaschool.backend.infrastructure.persistence.repository.TurmaRepository;
@@ -16,8 +20,11 @@ import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.server.ResponseStatusException;
 
 import java.math.BigDecimal;
-import java.util.List;
-import java.util.UUID;
+import java.math.RoundingMode;
+import java.util.*;
+import java.util.stream.Collectors;
+import java.util.stream.Stream;
+
 
 @Service
 public class AvaliacaoService {
@@ -25,72 +32,117 @@ public class AvaliacaoService {
     private final AvaliacaoRepository avaliacaoRepository;
     private final TurmaRepository turmaRepository;
     private final DisciplinaRepository disciplinaRepository;
+    private final NotaRepository notaRepository;
+    private final NotaService notaService;
+    private final MediaService mediaService;
 
     public AvaliacaoService(AvaliacaoRepository avaliacaoRepository,
                             TurmaRepository turmaRepository,
-                            DisciplinaRepository disciplinaRepository) {
+                            DisciplinaRepository disciplinaRepository,
+                            NotaRepository notaRepository,
+                            NotaService notaService,
+                            MediaService mediaService) {
         this.avaliacaoRepository = avaliacaoRepository;
         this.turmaRepository = turmaRepository;
         this.disciplinaRepository = disciplinaRepository;
+        this.notaRepository = notaRepository;
+        this.notaService = notaService;
+        this.mediaService = mediaService;
     }
 
-    public Page<AvaliacaoResponse> list(Pageable pageable) {
+    public Page<AvaliacaoResponse> search(UUID turmaId, UUID disciplinaId, String periodo, String status,
+                                          String tipo, Pageable pageable) {
         UUID tenantId = requiredTenant();
-        return avaliacaoRepository.findByTenantIdAndDeletedFalse(tenantId, pageable).map(AvaliacaoResponse::from);
-    }
-
-    public Page<AvaliacaoResponse> search(UUID turmaId, UUID disciplinaId, String periodo, String status, Pageable pageable) {
-        UUID tenantId = requiredTenant();
-        return avaliacaoRepository.search(tenantId, turmaId, disciplinaId, periodo, status, pageable)
-                .map(AvaliacaoResponse::from);
-    }
-
-    public List<AvaliacaoResponse> listByTurma(UUID turmaId) {
-        UUID tenantId = requiredTenant();
-        return avaliacaoRepository.findByTenantIdAndTurmaIdAndDeletedFalse(tenantId, turmaId)
-                .stream().map(AvaliacaoResponse::from).toList();
-    }
-
-    public List<AvaliacaoResponse> listByTurmaAndDisciplina(UUID turmaId, UUID disciplinaId) {
-        UUID tenantId = requiredTenant();
-        return avaliacaoRepository.findByTenantIdAndTurmaIdAndDisciplinaIdAndDeletedFalse(tenantId, turmaId, disciplinaId)
-                .stream().map(AvaliacaoResponse::from).toList();
+        return comContagem(tenantId, avaliacaoRepository.search(
+                tenantId, turmaId, disciplinaId, textoOuNulo(periodo), textoOuNulo(status), textoOuNulo(tipo), pageable));
     }
 
     public AvaliacaoResponse findById(UUID id) {
         UUID tenantId = requiredTenant();
-        Avaliacao a = avaliacaoRepository.findByIdAndTenantIdAndDeletedFalse(id, tenantId)
-                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Avaliação não encontrada"));
-        return AvaliacaoResponse.from(a);
+        Avaliacao a = doTenant(tenantId, id);
+        return AvaliacaoResponse.from(a, contarNotas(tenantId, List.of(a)).getOrDefault(id, 0L));
     }
 
     @Transactional
     public AvaliacaoResponse create(AvaliacaoRequest request) {
-        UUID tenantId = requiredTenant();
         Avaliacao a = new Avaliacao();
-        a.setTenantId(tenantId);
+        a.setTenantId(requiredTenant());
         applyRequest(a, request);
-        return AvaliacaoResponse.from(avaliacaoRepository.save(a));
+        return AvaliacaoResponse.from(avaliacaoRepository.save(a), 0);
     }
 
     @Transactional
     public AvaliacaoResponse update(UUID id, AvaliacaoRequest request) {
         UUID tenantId = requiredTenant();
-        Avaliacao a = avaliacaoRepository.findById(id)
-                .filter(x -> tenantId.equals(x.getTenantId()) && !Boolean.TRUE.equals(x.getDeleted()))
-                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Avaliação não encontrada"));
+        Avaliacao a = doTenant(tenantId, id);
+        List<Nota> notas = notaRepository.findByTenantIdAndAvaliacaoIdAndDeletedFalse(tenantId, id);
+        if (!notas.isEmpty()) {
+            exigirCoerenciaComNotas(a, request, notas);
+        }
         applyRequest(a, request);
-        return AvaliacaoResponse.from(avaliacaoRepository.save(a));
+        Avaliacao salva = avaliacaoRepository.save(a);
+        // Peso, nota maxima e periodo entram na conta da media.
+        mediaService.recalcular(notas.stream().map(Nota::getMatriculaId).toList(), salva.getDisciplinaId());
+        return AvaliacaoResponse.from(salva, notas.stream().filter(n -> n.getNotaFinal() != null).count());
     }
 
+    /** Leva as notas junto (com historico) e refaz a media de quem as tinha. */
     @Transactional
     public void delete(UUID id) {
-        UUID tenantId = requiredTenant();
-        Avaliacao a = avaliacaoRepository.findById(id)
-                .filter(x -> tenantId.equals(x.getTenantId()) && !Boolean.TRUE.equals(x.getDeleted()))
-                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Avaliação não encontrada"));
+        Avaliacao a = doTenant(requiredTenant(), id);
+        List<UUID> matriculas = notaService.excluirDaAvaliacao(id);
         a.setDeleted(true);
         avaliacaoRepository.save(a);
+        mediaService.recalcular(matriculas, a.getDisciplinaId());
+    }
+
+    /**
+     * Depois que ha' nota, a avaliacao nao pode mudar de lugar nem encolher: a
+     * nota ficaria presa a uma turma onde o aluno nao esta', ou valeria mais
+     * que o maximo e puxaria a media acima de 10.
+     */
+    private void exigirCoerenciaComNotas(Avaliacao a, AvaliacaoRequest req, List<Nota> notas) {
+        if (!a.getTurmaId().equals(req.turmaId()) || !a.getDisciplinaId().equals(req.disciplinaId())) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT,
+                    "Esta avaliação já tem notas lançadas. Para mudar a turma ou a disciplina, crie outra avaliação.");
+        }
+        BigDecimal novaMaxima = req.notaMaxima() != null ? req.notaMaxima() : BigDecimal.TEN;
+        BigDecimal maior = notas.stream().flatMap(n -> Stream.of(n.getNota(), n.getNotaRecuperacao()))
+                .filter(Objects::nonNull).max(Comparator.naturalOrder()).orElse(BigDecimal.ZERO);
+        if (maior.compareTo(novaMaxima) > 0) {
+            throw new ResponseStatusException(HttpStatus.UNPROCESSABLE_ENTITY,
+                    "Já existe nota " + maior + " lançada nesta avaliação. A nota máxima não pode ser menor que isso.");
+        }
+        if (Boolean.FALSE.equals(req.permiteRecuperacao())
+                && notas.stream().anyMatch(n -> n.getNotaRecuperacao() != null)) {
+            throw new ResponseStatusException(HttpStatus.UNPROCESSABLE_ENTITY,
+                    "Já existe nota de recuperação lançada. Remova-a antes de desligar a recuperação.");
+        }
+    }
+
+    private Page<AvaliacaoResponse> comContagem(UUID tenantId, Page<Avaliacao> pagina) {
+        Map<UUID, Long> notas = contarNotas(tenantId, pagina.getContent());
+        return pagina.map(a -> AvaliacaoResponse.from(a, notas.getOrDefault(a.getId(), 0L)));
+    }
+
+    private Map<UUID, Long> contarNotas(UUID tenantId, List<Avaliacao> avaliacoes) {
+        if (avaliacoes.isEmpty()) {
+            return Map.of();
+        }
+        return notaRepository.contarPorAvaliacao(tenantId, avaliacoes.stream().map(Avaliacao::getId).toList())
+                .stream().collect(Collectors.toMap(
+                        NotaRepository.ContagemPorAvaliacao::getAvaliacaoId,
+                        NotaRepository.ContagemPorAvaliacao::getTotal));
+    }
+
+    private Avaliacao doTenant(UUID tenantId, UUID id) {
+        return avaliacaoRepository.findByIdAndTenantIdAndDeletedFalse(id, tenantId)
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Avaliação não encontrada"));
+    }
+
+    /** "" e null sao o mesmo "sem periodo"; gravados diferentes, viravam duas medias. */
+    private static String textoOuNulo(String v) {
+        return v == null || v.isBlank() ? null : v.trim();
     }
 
     private void applyRequest(Avaliacao a, AvaliacaoRequest req) {
@@ -100,14 +152,24 @@ public class AvaliacaoService {
         TenantReferencia.exigir(disciplinaRepository, req.disciplinaId(), "Disciplina não encontrada nesta escola.");
         a.setTurmaId(req.turmaId());
         a.setDisciplinaId(req.disciplinaId());
-        a.setNome(req.nome());
-        if (req.tipo() != null) a.setTipo(req.tipo());
+        BigDecimal maxima = req.notaMaxima() != null ? req.notaMaxima() : BigDecimal.TEN;
+        // Sem minima informada, metade da maxima — o 5,00 fixo nao fazia sentido
+        // numa avaliacao que vale 4.
+        BigDecimal minima = req.notaMinima() != null
+                ? req.notaMinima()
+                : maxima.divide(new BigDecimal("2"), 2, RoundingMode.HALF_UP);
+        if (minima.compareTo(maxima) > 0) {
+            throw new ResponseStatusException(HttpStatus.UNPROCESSABLE_ENTITY,
+                    "A nota mínima não pode ser maior que a nota máxima.");
+        }
+        a.setNome(req.nome().trim());
+        if (textoOuNulo(req.tipo()) != null) a.setTipo(req.tipo().trim());
         a.setPeso(req.peso() != null ? req.peso() : BigDecimal.ONE);
         a.setDataAvaliacao(req.dataAvaliacao());
-        a.setNotaMaxima(req.notaMaxima() != null ? req.notaMaxima() : BigDecimal.TEN);
-        a.setPeriodo(req.periodo());
-        a.setNotaMinima(req.notaMinima() != null ? req.notaMinima() : new BigDecimal("5.00"));
-        if (req.status() != null) a.setStatus(req.status());
+        a.setNotaMaxima(maxima);
+        a.setPeriodo(textoOuNulo(req.periodo()));
+        a.setNotaMinima(minima);
+        if (textoOuNulo(req.status()) != null) a.setStatus(req.status().trim());
         a.setDescricao(req.descricao());
         a.setCriterios(req.criterios());
         a.setDataEntrega(req.dataEntrega());

@@ -74,15 +74,15 @@ public class FinanceiroController {
     @PreAuthorize("isAuthenticated() and hasAuthority('PERM_FINANCEIRO_VER')")
     public ResponseEntity<ApiResponse<Page<ContratoResponse>>> listContratos(
             @RequestParam(required = false) UUID alunoId,
+            @RequestParam(required = false) String status,
+            @RequestParam(required = false) String q,
             @RequestParam(defaultValue = "0") int page,
             @RequestParam(defaultValue = "20") int size) {
-        if (alunoId != null) {
-            List<ContratoResponse> items = financeiroService.listContratosByAluno(alunoId);
-            return ResponseEntity.ok(ApiResponse.of(200, "Contratos do aluno",
-                    new org.springframework.data.domain.PageImpl<>(items)));
-        }
+        // O id desempata: numa escola dezenas de contratos comecam no mesmo dia,
+        // e sem ordem total a mesma linha aparece em duas paginas.
+        Sort ordem = Sort.by("dataInicio").descending().and(Sort.by("id"));
         return ResponseEntity.ok(ApiResponse.of(200, "Contratos",
-                financeiroService.listContratos(Paginacao.de(page, size, Sort.by("dataInicio").descending()))));
+                financeiroService.listContratos(alunoId, status, q, Paginacao.de(page, size, ordem))));
     }
 
     @PostMapping("/contratos")
@@ -101,19 +101,44 @@ public class FinanceiroController {
 
     // ─── Cobranças ────────────────────────────────────────────────────────────
 
+    @GetMapping("/resumo")
+    @PreAuthorize("isAuthenticated() and hasAuthority('PERM_FINANCEIRO_VER')")
+    public ResponseEntity<ApiResponse<ResumoFinanceiroResponse>> resumo() {
+        return ResponseEntity.ok(ApiResponse.of(200, "Resumo financeiro", financeiroService.resumo()));
+    }
+
     @GetMapping("/cobrancas")
     @PreAuthorize("isAuthenticated() and hasAuthority('PERM_FINANCEIRO_VER')")
     public ResponseEntity<ApiResponse<Page<CobrancaResponse>>> listCobrancas(
             @RequestParam(required = false) UUID alunoId,
+            @RequestParam(required = false) String situacao,
+            @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate vencimentoDe,
+            @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate vencimentoAte,
+            @RequestParam(required = false) String q,
             @RequestParam(defaultValue = "0") int page,
             @RequestParam(defaultValue = "20") int size) {
-        if (alunoId != null) {
-            List<CobrancaResponse> items = financeiroService.listCobrancasByAluno(alunoId);
-            return ResponseEntity.ok(ApiResponse.of(200, "Cobranças do aluno",
-                    new org.springframework.data.domain.PageImpl<>(items)));
-        }
+        // Em aberto: a mais atrasada primeiro. Historico: a mais recente primeiro.
+        Sort ordem = "pago".equals(situacao) || "cancelado".equals(situacao)
+                ? Sort.by("vencimento").descending() : Sort.by("vencimento").ascending();
         return ResponseEntity.ok(ApiResponse.of(200, "Cobranças",
-                financeiroService.listCobrancas(Paginacao.de(page, size, Sort.by("vencimento").ascending()))));
+                financeiroService.listCobrancas(alunoId, situacao, vencimentoDe, vencimentoAte, q,
+                        Paginacao.de(page, size, ordem.and(Sort.by("id"))))));
+    }
+
+    @PostMapping("/cobrancas")
+    @PreAuthorize("isAuthenticated() and hasAuthority('PERM_FINANCEIRO_GERIR')")
+    public ResponseEntity<ApiResponse<CobrancaResponse>> createCobrancaAvulsa(
+            @Valid @RequestBody CobrancaAvulsaRequest request) {
+        return ResponseEntity.status(HttpStatus.CREATED)
+                .body(ApiResponse.of(201, "Cobrança emitida", financeiroService.createCobrancaAvulsa(request)));
+    }
+
+    @PostMapping("/cobrancas/gerar")
+    @PreAuthorize("isAuthenticated() and hasAuthority('PERM_FINANCEIRO_GERIR')")
+    public ResponseEntity<ApiResponse<GeracaoResponse>> gerarCobrancas(
+            @Valid @RequestBody GerarCobrancasRequest request) {
+        return ResponseEntity.ok(ApiResponse.of(200, "Cobranças geradas",
+                financeiroService.gerarCobrancas(request.competencia())));
     }
 
     @PatchMapping("/cobrancas/{id}/pagar")
@@ -123,5 +148,21 @@ public class FinanceiroController {
             @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate dataPagamento) {
         return ResponseEntity.ok(ApiResponse.of(200, "Pagamento registrado",
                 financeiroService.registrarPagamento(id, dataPagamento)));
+    }
+
+    @PatchMapping("/cobrancas/{id}/estornar")
+    @PreAuthorize("isAuthenticated() and hasAuthority('PERM_FINANCEIRO_GERIR')")
+    public ResponseEntity<ApiResponse<CobrancaResponse>> estornarPagamento(@PathVariable UUID id,
+            @Valid @RequestBody MotivoRequest request) {
+        return ResponseEntity.ok(ApiResponse.of(200, "Pagamento estornado",
+                financeiroService.estornarPagamento(id, request.motivo())));
+    }
+
+    @PatchMapping("/cobrancas/{id}/cancelar")
+    @PreAuthorize("isAuthenticated() and hasAuthority('PERM_FINANCEIRO_GERIR')")
+    public ResponseEntity<ApiResponse<CobrancaResponse>> cancelarCobranca(@PathVariable UUID id,
+            @Valid @RequestBody MotivoRequest request) {
+        return ResponseEntity.ok(ApiResponse.of(200, "Cobrança cancelada",
+                financeiroService.cancelarCobranca(id, request.motivo())));
     }
 }

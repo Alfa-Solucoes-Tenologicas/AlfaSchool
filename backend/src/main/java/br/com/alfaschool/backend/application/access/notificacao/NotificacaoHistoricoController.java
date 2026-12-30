@@ -1,5 +1,6 @@
 package br.com.alfaschool.backend.application.access.notificacao;
 
+import br.com.alfaschool.backend.application.access.notificacao.dto.CanalSituacaoResponse;
 import br.com.alfaschool.backend.application.access.notificacao.dto.EnvioResponse;
 import br.com.alfaschool.backend.application.access.notificacao.dto.TesteNotificacaoRequest;
 import br.com.alfaschool.backend.domain.access.shared.CanalNotificacao;
@@ -23,6 +24,7 @@ import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
 import java.time.Instant;
+import java.util.List;
 import java.util.UUID;
 
 @RestController
@@ -50,6 +52,14 @@ public class NotificacaoHistoricoController {
         Pageable pageable = Paginacao.de(page, size, Sort.by("createdAt").descending());
         return ResponseEntity.ok(ApiResponse.of(200, "Histórico listado com sucesso",
                 service.historico(canal, evento, status, inicio, fim, destino, pageable)));
+    }
+
+    /** Diz se cada canal entrega de verdade ou esta simulado. Nenhuma credencial. */
+    @GetMapping("/canais")
+    @PreAuthorize("isAuthenticated() and @moduloGuard.has('ACCESS') "
+            + "and hasAuthority('PERM_NOTIFICACOES_VER')")
+    public ResponseEntity<ApiResponse<List<CanalSituacaoResponse>>> canais() {
+        return ResponseEntity.ok(ApiResponse.of(200, "Situação dos canais", service.canais()));
     }
 
     @GetMapping("/historico/{id}")

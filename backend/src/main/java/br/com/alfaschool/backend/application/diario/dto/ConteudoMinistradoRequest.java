@@ -1,5 +1,6 @@
 package br.com.alfaschool.backend.application.diario.dto;
 
+import jakarta.validation.constraints.Size;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
 import java.time.LocalDate;
@@ -12,5 +13,5 @@ public record ConteudoMinistradoRequest(
         @NotNull(message = "Data é obrigatória") LocalDate data,
         @NotBlank(message = "Descrição é obrigatória") String descricao,
         String objetivos,
-        String recursos
+        @Size(max = 500, message = "Recursos deve ter no máximo 500 caracteres") String recursos
 ) {}

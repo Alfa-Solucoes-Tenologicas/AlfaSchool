@@ -11,12 +11,27 @@ import { nomesDosDias, diasParaCsv, diasDeCsv } from "../../utils/diasSemana";
 import { StatusAutorizacaoBadge } from "../../components/access/StatusAutorizacaoBadge";
 import { STATUS_AUTORIZACAO } from "../../utils/statusAutorizacao";
 import { formatarData, formatarHora, formatarDataHora, hojeIso } from "../../utils/tempo";
+import { useRefAtual } from "../../hooks/useRefAtual";
+import { SePermitido } from "../../components/SePermitido";
+import { SeletorAluno } from "../../components/SeletorAluno";
+import { FiltroAluno } from "../../components/access/FiltroAluno";
+import { usePermissao } from "../../hooks/usePermissao";
 import "../../styles/accessCadastros.css";
 
 const PAGE_SIZE = 20;
 
-const FORM_VAZIO = {
-  alunoId: "",
+const ACOES = {
+  CRIACAO: "Criação",
+  APROVACAO: "Aprovação",
+  SUSPENSAO: "Suspensão",
+  REATIVACAO: "Reativação",
+  REVOGACAO: "Revogação",
+  EXPIRACAO: "Expirou",
+};
+
+// Função: como constante, uma aba aberta desde ontem sugeria a data de ontem.
+const formVazio = () => ({
+  aluno: null,
   pessoaAutorizadaId: "",
   temporaria: false,
   vigenciaInicio: hojeIso(),
@@ -25,9 +40,11 @@ const FORM_VAZIO = {
   horaInicio: "",
   horaFim: "",
   observacoes: "",
-};
+});
 
 export function AutorizacoesPage() {
+  const { pode } = usePermissao();
+  const aprova = pode("ACESSO_AUTORIZACOES_APROVAR");
   const [aba, setAba] = useState("todas");
 
   const [itens, setItens] = useState([]);
@@ -40,16 +57,15 @@ export function AutorizacoesPage() {
   const [carregandoFila, setCarregandoFila] = useState(true);
   const [erroFila, setErroFila] = useState("");
 
-  const [alunos, setAlunos] = useState([]);
   const [pessoas, setPessoas] = useState([]);
 
-  const [filtroAluno, setFiltroAluno] = useState("");
+  const [filtroAluno, setFiltroAluno] = useState(null);
   const [filtroStatus, setFiltroStatus] = useState("");
   const [busca, setBusca] = useState("");
 
   const [modalAberto, setModalAberto] = useState(false);
   const [editando, setEditando] = useState(null);
-  const [form, setForm] = useState(FORM_VAZIO);
+  const [form, setForm] = useState(formVazio);
   const [erros, setErros] = useState({});
   const [salvando, setSalvando] = useState(false);
   const [erroForm, setErroForm] = useState("");
@@ -69,7 +85,7 @@ export function AutorizacoesPage() {
         `/access/autorizacoes?${qs({
           page: p,
           size: PAGE_SIZE,
-          alunoId: filtroAluno,
+          alunoId: filtroAluno?.id,
           status: filtroStatus,
           q: busca,
         })}`
@@ -87,6 +103,7 @@ export function AutorizacoesPage() {
     },
     [filtroAluno, filtroStatus, busca]
   );
+  const carregarAtual = useRefAtual(carregar);
 
   const carregarFila = useCallback(async () => {
     setCarregandoFila(true);
@@ -103,17 +120,14 @@ export function AutorizacoesPage() {
   useEffect(() => {
     carregar(0);
     carregarFila();
-    carregarAuxiliar("/alunos?size=500").then(setAlunos);
-    carregarAuxiliar("/access/pessoas-autorizadas?size=500").then(setPessoas);
+    carregarAuxiliar("/access/pessoas-autorizadas", (e) => setFeedback({ tipo: "erro", mensagem: e })).then(setPessoas);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  const nomeAluno = (id) => alunos.find((a) => a.id === id)?.nome || "—";
-  const nomePessoa = (id) => pessoas.find((p) => p.id === id)?.nome || "—";
 
   const abrirNovo = () => {
     setEditando(null);
-    setForm({ ...FORM_VAZIO, alunoId: filtroAluno || "" });
+    setForm({ ...formVazio(), aluno: filtroAluno });
     setErros({});
     setErroForm("");
     setModalAberto(true);
@@ -122,7 +136,7 @@ export function AutorizacoesPage() {
   const abrirEdicao = (item) => {
     setEditando(item);
     setForm({
-      alunoId: item.alunoId || "",
+      aluno: { id: item.alunoId, nome: item.alunoNome || "Aluno" },
       pessoaAutorizadaId: item.pessoaAutorizadaId || "",
       temporaria: !item.permanente,
       vigenciaInicio: item.vigenciaInicio || hojeIso(),
@@ -139,7 +153,7 @@ export function AutorizacoesPage() {
 
   const validar = () => {
     const e = {};
-    if (!form.alunoId) e.alunoId = "Selecione o aluno.";
+    if (!form.aluno) e.alunoId = "Selecione o aluno.";
     if (!form.pessoaAutorizadaId) e.pessoaAutorizadaId = "Selecione quem está sendo autorizado.";
     if (!form.vigenciaInicio) e.vigenciaInicio = "Informe o início da vigência.";
     if (form.temporaria && !form.vigenciaFim)
@@ -159,7 +173,7 @@ export function AutorizacoesPage() {
     setSalvando(true);
     setErroForm("");
     const corpo = {
-      alunoId: form.alunoId,
+      alunoId: form.aluno.id,
       pessoaAutorizadaId: form.pessoaAutorizadaId,
       // A API guarda `permanente`, que e' o INVERSO de `temporaria`.
       // Mandar o campo errado dava 400 "permanente é obrigatório" em todo
@@ -258,7 +272,7 @@ export function AutorizacoesPage() {
     const s = item.status;
     return (
       <div className="ac-linha-acoes">
-        {s === "PENDENTE" && (
+        {aprova && s === "PENDENTE" && (
           <button
             className="btn btn-ghost btn-sm text-success"
             title="Aprovar"
@@ -270,7 +284,7 @@ export function AutorizacoesPage() {
             <Icon name="CheckCircle" size={13} />
           </button>
         )}
-        {s === "ATIVA" && (
+        {aprova && s === "ATIVA" && (
           <button
             className="btn btn-ghost btn-sm text-warning"
             title="Suspender"
@@ -282,7 +296,7 @@ export function AutorizacoesPage() {
             <Icon name="Lock" size={13} />
           </button>
         )}
-        {s === "SUSPENSA" && (
+        {aprova && s === "SUSPENSA" && (
           <button
             className="btn btn-ghost btn-sm text-success"
             title="Reativar"
@@ -294,7 +308,7 @@ export function AutorizacoesPage() {
             <Icon name="Unlock" size={13} />
           </button>
         )}
-        {s !== "REVOGADA" && (
+        {aprova && s !== "REVOGADA" && (
           <button
             className="btn btn-ghost btn-sm text-danger"
             title="Revogar"
@@ -306,9 +320,11 @@ export function AutorizacoesPage() {
             <Icon name="XCircle" size={13} />
           </button>
         )}
-        <button className="btn btn-ghost btn-sm" title="Editar" onClick={() => abrirEdicao(item)}>
-          <Icon name="Edit" size={13} />
-        </button>
+        {pode("ACESSO_AUTORIZACOES_GERIR") && s !== "REVOGADA" && (
+          <button className="btn btn-ghost btn-sm" title="Editar" onClick={() => abrirEdicao(item)}>
+            <Icon name="Edit" size={13} />
+          </button>
+        )}
         <button className="btn btn-ghost btn-sm" title="Histórico de alterações" onClick={() => abrirHistorico(item)}>
           <Icon name="Activity" size={13} />
         </button>
@@ -325,9 +341,11 @@ export function AutorizacoesPage() {
           <h1 className="page-title">Autorizações de Retirada</h1>
           <p className="page-subtitle">Quem pode retirar cada aluno, em que dias e em que horário</p>
         </div>
-        <button className="btn btn-brand" onClick={abrirNovo}>
-          <Icon name="Plus" size={14} /> Nova Autorização
-        </button>
+        <SePermitido perm="ACESSO_AUTORIZACOES_GERIR">
+          <button className="btn btn-brand" onClick={abrirNovo}>
+            <Icon name="Plus" size={14} /> Nova Autorização
+          </button>
+        </SePermitido>
       </div>
 
       <Feedback {...(feedback || {})} onFechar={() => setFeedback(null)} />
@@ -356,7 +374,7 @@ export function AutorizacoesPage() {
                   <th>Pessoa</th>
                   <th>Aluno</th>
                   <th>Solicitado em</th>
-                  <th>Solicitante</th>
+                  <th>Dias e horário</th>
                   <th>Vigência pedida</th>
                   <th>Ações</th>
                 </tr>
@@ -377,12 +395,18 @@ export function AutorizacoesPage() {
                   fila.map((item) => (
                     <tr key={item.id}>
                       <td>
-                        <strong>{item.pessoaNome || nomePessoa(item.pessoaAutorizadaId)}</strong>
-                        {item.parentesco && <div className="ac-meta">{item.parentesco}</div>}
+                        <strong>{item.pessoaNome || "—"}</strong>
+                        {item.pessoaParentesco && <div className="ac-meta">{item.pessoaParentesco}</div>}
                       </td>
-                      <td className="td-muted">{item.alunoNome || nomeAluno(item.alunoId)}</td>
-                      <td className="td-muted">{formatarDataHora(item.criadoEm || item.solicitadoEm)}</td>
-                      <td className="td-muted">{item.solicitadoPor || "Portal da família"}</td>
+                      <td className="td-muted">{item.alunoNome || "—"}</td>
+                      <td className="td-muted">{formatarDataHora(item.createdAt)}</td>
+                      <td className="td-muted">
+                        {nomesDosDias(item.diasSemana)}
+                        {item.horaInicio && item.horaFim && (
+                          <div className="ac-meta">{formatarHora(item.horaInicio)}–{formatarHora(item.horaFim)}</div>
+                        )}
+                        {item.observacao && <div className="ac-meta">Recado: {item.observacao}</div>}
+                      </td>
                       <td className="td-muted">
                         {formatarData(item.vigenciaInicio)} →{" "}
                         {item.vigenciaFim ? formatarData(item.vigenciaFim) : "sem fim"}
@@ -402,22 +426,16 @@ export function AutorizacoesPage() {
                 <div className="form-field" style={{ flex: 1 }}>
                   <input
                     className="form-input"
-                    placeholder="Buscar por pessoa..."
+                    aria-label="Buscar por pessoa ou aluno"
+                    placeholder="Buscar por pessoa ou aluno..."
                     value={busca}
                     onChange={(e) => setBusca(e.target.value)}
                     onKeyDown={(e) => e.key === "Enter" && carregar(0)}
                   />
                 </div>
-                <div className="form-field">
-                  <select className="form-select" value={filtroAluno} onChange={(e) => setFiltroAluno(e.target.value)}>
-                    <option value="">Todos os alunos</option>
-                    {alunos.map((a) => (
-                      <option key={a.id} value={a.id}>
-                        {a.nome}
-                      </option>
-                    ))}
-                  </select>
-                </div>
+                <SePermitido perm="ALUNOS_VER">
+                  <FiltroAluno aluno={filtroAluno} onEscolher={setFiltroAluno} />
+                </SePermitido>
                 <div className="form-field">
                   <select
                     className="form-select"
@@ -439,9 +457,9 @@ export function AutorizacoesPage() {
                   className="btn btn-secondary"
                   onClick={() => {
                     setBusca("");
-                    setFiltroAluno("");
+                    setFiltroAluno(null);
                     setFiltroStatus("");
-                    setTimeout(() => carregar(0), 0);
+                    setTimeout(() => carregarAtual.current(0), 0);
                   }}
                 >
                   Limpar
@@ -479,17 +497,17 @@ export function AutorizacoesPage() {
                   itens.map((item) => (
                     <tr key={item.id}>
                       <td>
-                        <strong>{item.pessoaNome || nomePessoa(item.pessoaAutorizadaId)}</strong>
+                        <strong>{item.pessoaNome || "—"}</strong>
                         {!item.permanente && (
                           <span className="badge badge-warning" style={{ marginLeft: 6 }}>
                             Temporária
                           </span>
                         )}
                       </td>
-                      <td className="td-muted">{item.alunoNome || nomeAluno(item.alunoId)}</td>
+                      <td className="td-muted">{item.alunoNome || "—"}</td>
                       <td>
                         <StatusAutorizacaoBadge status={item.status} />
-                        {item.motivoUltimaAlteracao && <div className="ac-meta">{item.motivoUltimaAlteracao}</div>}
+                        {item.motivo && <div className="ac-meta">{item.motivo}</div>}
                       </td>
                       <td className="td-muted">
                         {formatarData(item.vigenciaInicio)} →{" "}
@@ -538,21 +556,18 @@ export function AutorizacoesPage() {
           <div className="form-grid-2">
             <div className="form-field">
               <label className="form-label required" htmlFor="autorizacoes-aluno-id">Aluno</label>
-              <select id="autorizacoes-aluno-id"
-                className={`form-select ${erros.alunoId ? "error" : ""}`}
-                value={form.alunoId}
-                onChange={(e) => {
-                  setForm((p) => ({ ...p, alunoId: e.target.value }));
-                  if (erros.alunoId) setErros((p) => ({ ...p, alunoId: "" }));
-                }}
-              >
-                <option value="">Selecione o aluno</option>
-                {alunos.map((a) => (
-                  <option key={a.id} value={a.id}>
-                    {a.nome}
-                  </option>
-                ))}
-              </select>
+              {editando ? (
+                <strong>{form.aluno?.nome}</strong>
+              ) : (
+                <SeletorAluno
+                  id="autorizacoes-aluno-id"
+                  aluno={form.aluno}
+                  onEscolher={(aluno) => {
+                    setForm((p) => ({ ...p, aluno }));
+                    if (erros.alunoId) setErros((p) => ({ ...p, alunoId: "" }));
+                  }}
+                />
+              )}
               {erros.alunoId && <span className="form-error">{erros.alunoId}</span>}
             </div>
             <div className="form-field">
@@ -560,6 +575,7 @@ export function AutorizacoesPage() {
               <select id="autorizacoes-pessoa-autorizada-id"
                 className={`form-select ${erros.pessoaAutorizadaId ? "error" : ""}`}
                 value={form.pessoaAutorizadaId}
+                disabled={!!editando}
                 onChange={(e) => {
                   setForm((p) => ({ ...p, pessoaAutorizadaId: e.target.value }));
                   if (erros.pessoaAutorizadaId) setErros((p) => ({ ...p, pessoaAutorizadaId: "" }));
@@ -573,6 +589,7 @@ export function AutorizacoesPage() {
                   </option>
                 ))}
               </select>
+              {editando && <span className="form-hint">Para trocar o aluno ou a pessoa, revogue esta e crie outra.</span>}
               {erros.pessoaAutorizadaId && <span className="form-error">{erros.pessoaAutorizadaId}</span>}
             </div>
           </div>
@@ -698,8 +715,8 @@ export function AutorizacoesPage() {
         {acao && (
           <>
             <p>
-              <strong>{acao.item.pessoaNome || nomePessoa(acao.item.pessoaAutorizadaId)}</strong> —{" "}
-              {acao.item.alunoNome || nomeAluno(acao.item.alunoId)}
+              <strong>{acao.item.pessoaNome || "—"}</strong> —{" "}
+              {acao.item.alunoNome || "—"}
             </p>
             <p className="ac-meta mt-2">{configAcao?.texto}</p>
           </>
@@ -722,12 +739,12 @@ export function AutorizacoesPage() {
               <div className="ac-kv-item">
                 <span className="ac-kv-rot">Pessoa</span>
                 <span className="ac-kv-val">
-                  {historico.item.pessoaNome || nomePessoa(historico.item.pessoaAutorizadaId)}
+                  {historico.item.pessoaNome || "—"}
                 </span>
               </div>
               <div className="ac-kv-item">
                 <span className="ac-kv-rot">Aluno</span>
-                <span className="ac-kv-val">{historico.item.alunoNome || nomeAluno(historico.item.alunoId)}</span>
+                <span className="ac-kv-val">{historico.item.alunoNome || "—"}</span>
               </div>
               <div className="ac-kv-item">
                 <span className="ac-kv-rot">Status atual</span>
@@ -750,17 +767,17 @@ export function AutorizacoesPage() {
               <div className="ac-hist-lista">
                 {historico.itens.map((h, i) => (
                   <div key={h.id || i} className="ac-hist-item">
-                    <span className="ac-hist-quando">{formatarDataHora(h.dataHora || h.criadoEm)}</span>
+                    <span className="ac-hist-quando">{formatarDataHora(h.createdAt)}</span>
                     <span>
-                      <strong>{h.acao || h.statusNovo}</strong>
+                      <strong>{ACOES[h.acao] || h.acao}</strong>
                       {h.statusAnterior && h.statusNovo && (
                         <span className="ac-meta">
                           {" "}
-                          ({h.statusAnterior} → {h.statusNovo})
+                          ({STATUS_AUTORIZACAO[h.statusAnterior]?.label || h.statusAnterior} → {STATUS_AUTORIZACAO[h.statusNovo]?.label || h.statusNovo})
                         </span>
                       )}
                       <div className="ac-meta">
-                        {h.usuarioNome || "—"}
+                        {h.userNome || "—"}
                         {h.motivo ? ` · ${h.motivo}` : ""}
                       </div>
                     </span>

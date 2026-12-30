@@ -1,5 +1,6 @@
 package br.com.alfaschool.backend.application.access.estrutura;
 
+import br.com.alfaschool.backend.shared.TenantReferencia;
 import br.com.alfaschool.backend.application.access.estrutura.dto.SalaResponse;
 import br.com.alfaschool.backend.application.access.estrutura.dto.SalaVigenteResponse;
 import br.com.alfaschool.backend.application.access.estrutura.dto.TurmaSalaRequest;
@@ -80,8 +81,11 @@ public class TurmaSalaService {
 
     private final AccTurmaSalaRepository turmaSalaRepository;
     private final AccSalaRepository salaRepository;
+    private final br.com.alfaschool.backend.infrastructure.persistence.repository.TurmaRepository turmaRepository;
 
-    public TurmaSalaService(AccTurmaSalaRepository turmaSalaRepository, AccSalaRepository salaRepository) {
+    public TurmaSalaService(AccTurmaSalaRepository turmaSalaRepository, AccSalaRepository salaRepository,
+            br.com.alfaschool.backend.infrastructure.persistence.repository.TurmaRepository turmaRepository) {
+        this.turmaRepository = turmaRepository;
         this.turmaSalaRepository = turmaSalaRepository;
         this.salaRepository = salaRepository;
     }
@@ -118,6 +122,7 @@ public class TurmaSalaService {
     @Transactional
     public TurmaSalaResponse create(TurmaSalaRequest request) {
         UUID tenantId = tenantObrigatorio();
+        TenantReferencia.exigir(turmaRepository, request.turmaId(), "Turma não encontrada nesta escola.");
         AccTurmaSala vinculo = new AccTurmaSala();
         vinculo.setTenantId(tenantId);
         vinculo.setTurmaId(request.turmaId());

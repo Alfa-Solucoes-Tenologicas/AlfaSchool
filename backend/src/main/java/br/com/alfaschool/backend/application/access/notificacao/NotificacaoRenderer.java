@@ -49,7 +49,7 @@ public class NotificacaoRenderer {
 
     private static final Pattern DATA_URI = Pattern.compile("^\\s*data:[^;,]*[;,]", Pattern.CASE_INSENSITIVE);
     private static final Pattern BASE64_LONGO = Pattern.compile("^[A-Za-z0-9+/_-]{256,}={0,2}$");
-    private static final Pattern MARCADOR = Pattern.compile("\\{([a-zA-Z0-9_]+)}");
+    private static final Pattern MARCADOR = Pattern.compile("\\{{1,2}\\s*([a-zA-Z0-9_]+)\\s*}{1,2}");
 
     /** Tamanho maximo de um valor de variavel. Aviso e' aviso, nao dossie. */
     private static final int TAM_MAX_VALOR = 300;
@@ -97,7 +97,8 @@ public class NotificacaoRenderer {
     }
 
     /**
-     * Substitui {@code {variavel}} pelo valor. Marcador sem valor vira string
+     * Substitui {@code {variavel}} (ou com chave dupla, como a escola costuma
+     * digitar) pelo valor. Marcador sem valor vira string
      * vazia — nunca deixamos o texto cru chegar a familia com chaves soltas.
      */
     public String renderizar(String template, Map<String, String> variaveis) {
@@ -154,7 +155,7 @@ public class NotificacaoRenderer {
                     "A jornada contratada de {aluno} termina em breve (previsto para {hora}).");
             case HORARIO_EXCEDIDO -> new TemplatePadrao(
                     "Horario excedido - {aluno}",
-                    "{aluno} ultrapassou a jornada contratada. Permanencia ate agora: {permanencia}.");
+                    "{aluno} ultrapassou a jornada contratada. Aviso gerado as {hora} do dia {data}.");
             case EQUIPAMENTO_OFFLINE -> new TemplatePadrao(
                     "Equipamento fora do ar",
                     "O equipamento {equipamento} esta sem comunicacao desde {hora}. "

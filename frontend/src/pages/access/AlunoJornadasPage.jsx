@@ -8,17 +8,18 @@ import { LinhasEstado } from "../../components/access/EstadoLista";
 import { Feedback, Aviso } from "../../components/access/Feedback";
 import { ConfirmarModal } from "../../components/access/ConfirmarModal";
 import { formatarData, hojeIso } from "../../utils/tempo";
+import { useRefAtual } from "../../hooks/useRefAtual";
+import { SeletorAluno } from "../../components/SeletorAluno";
 import "../../styles/accessCadastros.css";
 
 const PAGE_SIZE = 20;
-const FORM_VAZIO = { alunoId: "", jornadaId: "", vigenciaInicio: hojeIso(), vigenciaFim: "" };
+const FORM_VAZIO = { aluno: null, jornadaId: "", vigenciaInicio: hojeIso(), vigenciaFim: "" };
 const LOTE_VAZIO = { turmaId: "", jornadaId: "", vigenciaInicio: hojeIso(), vigenciaFim: "", encerrarVigentes: true };
 
 export function AlunoJornadasPage() {
   const [itens, setItens] = useState([]);
   const [turmas, setTurmas] = useState([]);
   const [jornadas, setJornadas] = useState([]);
-  const [alunos, setAlunos] = useState([]);
   const [total, setTotal] = useState(0);
   const [pagina, setPagina] = useState(0);
   const [carregando, setCarregando] = useState(true);
@@ -72,16 +73,15 @@ export function AlunoJornadasPage() {
     },
     [filtroTurma, filtroJornada, busca]
   );
+  const carregarAtual = useRefAtual(carregar);
 
   useEffect(() => {
     carregar(0);
-    carregarAuxiliar("/turmas?size=300").then(setTurmas);
-    carregarAuxiliar("/access/jornadas?size=200").then(setJornadas);
-    carregarAuxiliar("/alunos?size=500").then(setAlunos);
+    carregarAuxiliar("/turmas", (mensagem) => setFeedback({ tipo: "erro", mensagem })).then(setTurmas);
+    carregarAuxiliar("/access/jornadas", (mensagem) => setFeedback({ tipo: "erro", mensagem })).then(setJornadas);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  const nomeAluno = (id) => alunos.find((a) => a.id === id)?.nome || "—";
   const nomeJornada = (id) => jornadas.find((j) => j.id === id)?.nome || "—";
   const nomeTurma = (id) => turmas.find((t) => t.id === id)?.nome || "—";
 
@@ -107,7 +107,7 @@ export function AlunoJornadasPage() {
   const abrirEdicao = (item) => {
     setEditando(item);
     setForm({
-      alunoId: item.alunoId || "",
+      aluno: { id: item.alunoId, nome: item.alunoNome || "Aluno" },
       jornadaId: item.jornadaId || "",
       vigenciaInicio: item.vigenciaInicio || hojeIso(),
       vigenciaFim: item.vigenciaFim || "",
@@ -119,7 +119,7 @@ export function AlunoJornadasPage() {
 
   const validar = () => {
     const e = {};
-    if (!form.alunoId) e.alunoId = "Selecione o aluno.";
+    if (!form.aluno) e.alunoId = "Selecione o aluno.";
     if (!form.jornadaId) e.jornadaId = "Selecione a jornada.";
     if (!form.vigenciaInicio) e.vigenciaInicio = "Informe o início da vigência.";
     if (form.vigenciaFim && form.vigenciaInicio && form.vigenciaFim < form.vigenciaInicio)
@@ -133,7 +133,7 @@ export function AlunoJornadasPage() {
     setSalvando(true);
     setErroForm("");
     const corpo = {
-      alunoId: form.alunoId,
+      alunoId: form.aluno.id,
       jornadaId: form.jornadaId,
       vigenciaInicio: form.vigenciaInicio,
       vigenciaFim: form.vigenciaFim || null,
@@ -196,7 +196,7 @@ export function AlunoJornadasPage() {
       setErroLote(r.erro);
       return;
     }
-    const qtd = r.data?.total ?? r.data?.afetados ?? null;
+    const qtd = Array.isArray(r.data) ? r.data.length : alunoIds.length;
     setLoteAberto(false);
     setLote(LOTE_VAZIO);
     setFeedback({
@@ -288,7 +288,7 @@ export function AlunoJornadasPage() {
                 setBusca("");
                 setFiltroTurma("");
                 setFiltroJornada("");
-                setTimeout(() => carregar(0), 0);
+                setTimeout(() => carregarAtual.current(0), 0);
               }}
             >
               Limpar
@@ -344,11 +344,11 @@ export function AlunoJornadasPage() {
                   <tr key={item.id}>
                     <td>
                       <div className="flex items-center gap-2">
-                        <Avatar foto={item.alunoFoto} nome={item.alunoNome || nomeAluno(item.alunoId)} />
-                        <strong>{item.alunoNome || nomeAluno(item.alunoId)}</strong>
+                        <Avatar nome={item.alunoNome || "—"} />
+                        <strong>{item.alunoNome || "—"}</strong>
                       </div>
                     </td>
-                    <td className="td-muted">{item.turmaNome || nomeTurma(item.turmaId)}</td>
+                    <td className="td-muted">{item.turmaNome || "Sem turma"}</td>
                     <td>
                       <span className="badge badge-brand">{item.jornadaNome || nomeJornada(item.jornadaId)}</span>
                     </td>
@@ -411,21 +411,14 @@ export function AlunoJornadasPage() {
         <div className="form-grid">
           <div className="form-field">
             <label className="form-label required" htmlFor="alunojornadas-aluno-id">Aluno</label>
-            <select id="alunojornadas-aluno-id"
-              className={`form-select ${erros.alunoId ? "error" : ""}`}
-              value={form.alunoId}
-              onChange={(e) => {
-                setForm((p) => ({ ...p, alunoId: e.target.value }));
+            <SeletorAluno
+              id="alunojornadas-aluno-id"
+              aluno={form.aluno}
+              onEscolher={(aluno) => {
+                setForm((p) => ({ ...p, aluno }));
                 if (erros.alunoId) setErros((p) => ({ ...p, alunoId: "" }));
               }}
-            >
-              <option value="">Selecione o aluno</option>
-              {alunos.map((a) => (
-                <option key={a.id} value={a.id}>
-                  {a.nome}
-                </option>
-              ))}
-            </select>
+            />
             {erros.alunoId && <span className="form-error">{erros.alunoId}</span>}
           </div>
 

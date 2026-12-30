@@ -40,13 +40,24 @@ public interface FrequenciaRepository extends JpaRepository<Frequencia, UUID> {
     Optional<Frequencia> findByTenantIdAndAlunoIdAndTurmaIdAndDisciplinaIdAndDataAndNumeroAulaAndDeletedFalse(
             UUID tenantId, UUID alunoId, UUID turmaId, UUID disciplinaId, LocalDate data, Integer numeroAula);
 
-    // Novo: contar frequências por status
-    @Query("SELECT COUNT(f) FROM Frequencia f WHERE f.tenantId = :tenantId AND f.matriculaId = :matriculaId AND f.disciplinaId = :disciplinaId AND f.status = :status AND f.deleted = false")
-    long countByMatriculaAndDisciplinaAndStatus(@Param("tenantId") UUID tenantId, @Param("matriculaId") UUID matriculaId, @Param("disciplinaId") UUID disciplinaId, @Param("status") StatusFrequencia status);
+    interface ContagemPorStatus {
+        StatusFrequencia getStatus();
+        long getTotal();
+    }
 
-    // Novo: contar total de aulas
-    @Query("SELECT COUNT(f) FROM Frequencia f WHERE f.tenantId = :tenantId AND f.matriculaId = :matriculaId AND f.disciplinaId = :disciplinaId AND f.deleted = false")
-    long countByMatriculaAndDisciplina(@Param("tenantId") UUID tenantId, @Param("matriculaId") UUID matriculaId, @Param("disciplinaId") UUID disciplinaId);
+    /** Chamadas da matricula na disciplina, agrupadas por status, numa consulta so'. */
+    @Query("SELECT f.status AS status, COUNT(f) AS total FROM Frequencia f "
+         + "WHERE f.tenantId = :tenantId AND f.matriculaId = :matriculaId "
+         + "AND f.disciplinaId = :disciplinaId AND f.deleted = false GROUP BY f.status")
+    List<ContagemPorStatus> contarPorStatus(@Param("tenantId") UUID tenantId,
+                                            @Param("matriculaId") UUID matriculaId,
+                                            @Param("disciplinaId") UUID disciplinaId);
+
+    boolean existsByTenantIdAndDisciplinaIdAndDeletedFalse(UUID tenantId, UUID disciplinaId);
+
+    @Query("SELECT DISTINCT f.disciplinaId FROM Frequencia f WHERE f.tenantId = :tenantId "
+         + "AND f.matriculaId = :matriculaId AND f.deleted = false")
+    List<UUID> disciplinasDaMatricula(@Param("tenantId") UUID tenantId, @Param("matriculaId") UUID matriculaId);
 
     // Listagem paginada por turma e disciplina
     Page<Frequencia> findByTenantIdAndTurmaIdAndDisciplinaIdAndDeletedFalse(

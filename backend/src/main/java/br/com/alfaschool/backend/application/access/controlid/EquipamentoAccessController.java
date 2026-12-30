@@ -7,10 +7,11 @@ import br.com.alfaschool.backend.domain.dispositivo.Dispositivo;
 import br.com.alfaschool.backend.infrastructure.crypto.SegredoCifrador;
 import br.com.alfaschool.backend.infrastructure.persistence.repository.DispositivoRepository;
 import br.com.alfaschool.backend.security.filter.TenantContext;
+import br.com.alfaschool.backend.shared.web.Paginacao;
 import br.com.alfaschool.backend.shared.response.ApiResponse;
 import jakarta.validation.Valid;
 import org.springframework.data.domain.Page;
-import org.springframework.data.domain.Pageable;
+import org.springframework.data.domain.Sort;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.access.prepost.PreAuthorize;
@@ -20,10 +21,10 @@ import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 import org.springframework.web.server.ResponseStatusException;
 
-import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 
@@ -53,11 +54,16 @@ public class EquipamentoAccessController {
     @GetMapping
     @PreAuthorize("isAuthenticated() and @moduloGuard.has('ACCESS') "
             + "and hasAuthority('PERM_ACESSO_EQUIPAMENTOS_GERIR')")
-    public ResponseEntity<ApiResponse<List<EquipamentoDto>>> listar(Pageable pageable) {
-        UUID tenantId = tenant();
-        Page<Dispositivo> page = dispositivos.findByTenantIdAndDeletedFalse(tenantId, pageable);
-        return ResponseEntity.ok(ApiResponse.of(200, "Equipamentos listados.",
-                page.getContent().stream().map(EquipamentoDto::from).toList()));
+    public ResponseEntity<ApiResponse<Page<EquipamentoDto>>> listar(
+            @RequestParam(required = false) String q,
+            @RequestParam(required = false) UUID portariaId,
+            @RequestParam(required = false) Boolean online,
+            @RequestParam(defaultValue = "0") int page,
+            @RequestParam(defaultValue = "20") int size) {
+        Page<Dispositivo> pagina = dispositivos.filtrar(tenant(), portariaId, online,
+                q == null || q.isBlank() ? null : q.trim(),
+                Paginacao.de(page, size, Sort.by("nome").ascending()));
+        return ResponseEntity.ok(ApiResponse.of(200, "Equipamentos listados.", pagina.map(EquipamentoDto::from)));
     }
 
     /**

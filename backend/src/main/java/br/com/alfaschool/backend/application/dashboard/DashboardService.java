@@ -102,7 +102,7 @@ public class DashboardService {
         List<Map<String, Object>> recentMatriculas =
                 veMatriculas ? buildRecentMatriculas(tenantId) : List.of();
 
-        return new DashboardResponseDTO(stats, buildAlerts(snapshot, veFinanceiro),
+        return new DashboardResponseDTO(stats, buildAlerts(snapshot, veFinanceiro, vePessoas),
                 healthDTO, schoolKpis, recentMatriculas);
     }
 
@@ -122,7 +122,7 @@ public class DashboardService {
 
     private SchoolKpisDTO buildSchoolKpis(UUID tenantId) {
         long totalAlunos = alunoRepository.countByTenantIdAndDeletedFalse(tenantId);
-        long totalTurmas = turmaRepository.countByTenantIdAndDeletedFalse(tenantId);
+        long totalTurmas = turmaRepository.countByTenantIdAndAtivaTrueAndDeletedFalse(tenantId);
         long totalCursos = cursoRepository.countByTenantIdAndDeletedFalse(tenantId);
         long matriculasAtivas = matriculaRepository.countByTenantIdAndStatusAndDeletedFalse(tenantId, "ativa");
         long matriculasCanceladas = matriculaRepository.countByTenantIdAndStatusAndDeletedFalse(tenantId, "cancelada");
@@ -152,12 +152,12 @@ public class DashboardService {
         return principal.unitId();
     }
 
-    private List<AlertDTO> buildAlerts(DashboardSnapshot snapshot, boolean veFinanceiro) {
+    private List<AlertDTO> buildAlerts(DashboardSnapshot snapshot, boolean veFinanceiro, boolean vePessoas) {
         List<AlertDTO> alerts = new ArrayList<>();
         if (veFinanceiro && snapshot.overduePayments() > 0) {
             alerts.add(new AlertDTO("FINANCE", "WARNING", "Existem pagamentos em atraso que exigem atenção."));
         }
-        if (snapshot.attendanceToday() == 0) {
+        if (vePessoas && snapshot.attendanceToday() == 0) {
             alerts.add(new AlertDTO("ACADEMIC", "INFO", "Nenhuma presença registrada hoje."));
         }
         if (alerts.isEmpty()) {

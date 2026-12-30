@@ -49,11 +49,17 @@ class TurmaSalaServiceTest {
     @Mock
     private AccSalaRepository salaRepository;
 
+    @Mock
+    private br.com.alfaschool.backend.infrastructure.persistence.repository.TurmaRepository turmaRepository;
+
     private TurmaSalaService service;
 
     @BeforeEach
     void setUp() {
-        service = new TurmaSalaService(turmaSalaRepository, salaRepository);
+        service = new TurmaSalaService(turmaSalaRepository, salaRepository, turmaRepository);
+        br.com.alfaschool.backend.domain.turma.Turma turma = new br.com.alfaschool.backend.domain.turma.Turma();
+        turma.setTenantId(TENANT);
+        org.mockito.Mockito.lenient().when(turmaRepository.findById(TURMA)).thenReturn(java.util.Optional.of(turma));
         TenantContext.setTenantId(TENANT);
     }
 

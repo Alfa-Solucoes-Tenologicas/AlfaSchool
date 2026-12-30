@@ -15,6 +15,16 @@ public interface ContextoAlunoPort {
 
     ContextoAluno contextoDe(UUID tenantId, UUID alunoId, Instant momento);
 
+    /**
+     * Confere que aluno, unidade e portaria pertencem a esta escola antes de
+     * grava-los numa retirada. Unidade e portaria nulas passam. Id de outra
+     * escola responde 400, sem dizer se ele existe em outro lugar.
+     */
+    void exigirDoTenant(UUID tenantId, UUID alunoId, UUID unitId, UUID portariaId);
+
+    /** Nome de quem veio buscar, para o aviso a' familia. Nulo se nao achar. */
+    String nomeDaPessoa(UUID tenantId, UUID pessoaAutorizadaId);
+
     record ContextoAluno(UUID unitId, UUID turmaId, UUID salaId) {
 
         public static ContextoAluno vazio() {

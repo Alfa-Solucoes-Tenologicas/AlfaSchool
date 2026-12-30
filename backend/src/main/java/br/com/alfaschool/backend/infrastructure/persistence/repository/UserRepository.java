@@ -22,6 +22,8 @@ public interface UserRepository extends JpaRepository<UserAccount, UUID> {
     @EntityGraph(attributePaths = "roles")
     Optional<UserAccount> findByIdAndTenantId(UUID id, UUID tenantId);
 
+    List<UserAccount> findByTenantIdAndRoles_Id(UUID tenantId, UUID roleId);
+
     boolean existsByTenantIdAndEmailIgnoreCase(UUID tenantId, String email);
 
     boolean existsByTenantIdAndEmailIgnoreCaseAndIdNot(UUID tenantId, String email, UUID id);

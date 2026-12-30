@@ -3,6 +3,7 @@ import { api } from "../services/api";
 import { Modal } from "../components/Modal";
 import { Pagination } from "../components/Pagination";
 import { Icon } from "../components/Icon";
+import { usePermissao } from "../hooks/usePermissao";
 import { Feedback } from "../components/access/Feedback";
 
 const PAGE_SIZE = 20;
@@ -18,6 +19,8 @@ const EMPTY_FORM = {
 };
 
 export function EscolasPage() {
+  const { pode } = usePermissao();
+  const podeGerir = pode("ESCOLA_GERIR");
   const [items, setItems] = useState([]);
   const [total, setTotal] = useState(0);
   const [page, setPage] = useState(0);
@@ -31,12 +34,12 @@ export function EscolasPage() {
   const [saving, setSaving] = useState(false);
   const [deleteId, setDeleteId] = useState(null);
 
-  const load = useCallback(async (p = 0) => {
+  const load = useCallback(async (p = 0, termo = search) => {
     setLoading(true);
     setError("");
     try {
       const params = new URLSearchParams({ page: p, size: PAGE_SIZE });
-      if (search) params.set("q", search);
+      if (termo.trim()) params.set("q", termo.trim());
       const data = await api.get(`/unidades?${params}`);
       setItems(data?.content || data || []);
       setTotal(data?.totalElements ?? (data?.content ?? data ?? []).length);
@@ -96,6 +99,7 @@ export function EscolasPage() {
         await api.post("/unidades", body);
       }
       setModalOpen(false);
+      setFeedback({ tipo: "sucesso", mensagem: "Escola salva." });
       load(page);
     } catch (err) {
       setFeedback({ tipo: "erro", mensagem: err.message });
@@ -123,12 +127,14 @@ export function EscolasPage() {
       <div className="page-header">
         <div>
           <h1 className="page-title">Escolas</h1>
-          <p className="page-subtitle">Unidades escolares cadastradas na plataforma</p>
+          <p className="page-subtitle">Unidades da sua rede de ensino</p>
         </div>
+        {podeGerir && (
         <button className="btn btn-brand" onClick={openNew}>
           <Icon name="Plus" size={14} />
           Nova Escola
         </button>
+        )}
       </div>
 
       <div className="card">
@@ -151,7 +157,7 @@ export function EscolasPage() {
                 de ensino, e a funcao nunca existiu. O clique lancava
                 ReferenceError depois de limpar o campo e antes de recarregar —
                 a caixa de busca esvaziava e a lista continuava filtrada. */}
-            <button className="btn btn-secondary" onClick={() => { setSearch(""); load(0); }}>
+            <button className="btn btn-secondary" onClick={() => { setSearch(""); load(0, ""); }}>
               Limpar
             </button>
           </div>
@@ -184,7 +190,7 @@ export function EscolasPage() {
                 <div className="empty-state">
                   <div className="empty-state-icon"><Icon name="School" size={28} /></div>
                   <h3>Nenhuma escola encontrada</h3>
-                  <p>Cadastre a primeira escola da plataforma.</p>
+                  <p>Cadastre a primeira unidade.</p>
                 </div>
               </td></tr>
             ) : (
@@ -203,12 +209,16 @@ export function EscolasPage() {
                   </td>
                   <td>
                     <div className="td-actions">
+                      {podeGerir && (
                       <button className="btn btn-ghost btn-sm" onClick={() => openEdit(item)} title="Editar" aria-label="Editar">
                         <Icon name="Edit" size={13} />
                       </button>
+                      )}
+                      {podeGerir && (
                       <button className="btn btn-ghost btn-sm text-danger" onClick={() => setDeleteId(item.id)} title="Excluir" aria-label="Excluir">
                         <Icon name="Trash" size={13} />
                       </button>
+                      )}
                     </div>
                   </td>
                 </tr>

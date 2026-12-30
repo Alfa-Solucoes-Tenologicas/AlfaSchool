@@ -1,9 +1,11 @@
-import { useState, useEffect } from "react";
-import { Outlet } from "react-router-dom";
+import { Suspense, useState, useEffect } from "react";
+import { Outlet, useLocation } from "react-router-dom";
+import { ErrorBoundary } from "../components/ErrorBoundary";
 import { Sidebar } from "../components/Sidebar";
 import { Header } from "../components/Header";
 
 export function AdminLayout() {
+  const location = useLocation();
   const [collapsed, setCollapsed] = useState(() => {
     return localStorage.getItem("alfaschool-sidebar-collapsed") === "true";
   });
@@ -48,7 +50,11 @@ export function AdminLayout() {
       <div className="main-area">
         <Header onMenuToggle={toggleMobile} />
         <main className="content-area">
-          <Outlet />
+          <ErrorBoundary chave={location.pathname}>
+            <Suspense fallback={<div className="carregando-tela" role="status">Carregando…</div>}>
+              <Outlet />
+            </Suspense>
+          </ErrorBoundary>
         </main>
       </div>
     </div>

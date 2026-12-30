@@ -10,12 +10,17 @@ public record VinculoResponse(
         UUID professorId,
         UUID turmaId,
         UUID disciplinaId,
+        String professorNome,
+        String turmaNome,
+        String disciplinaNome,
         Instant createdAt
 ) {
-    public static VinculoResponse from(ProfessorTurmaDisciplina v) {
+    public static VinculoResponse from(ProfessorTurmaDisciplina v, String professorNome,
+                                       String turmaNome, String disciplinaNome) {
         return new VinculoResponse(
                 v.getId(), v.getTenantId(),
                 v.getProfessorId(), v.getTurmaId(), v.getDisciplinaId(),
+                professorNome, turmaNome, disciplinaNome,
                 v.getCreatedAt()
         );
     }

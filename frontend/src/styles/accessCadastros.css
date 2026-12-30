@@ -320,3 +320,12 @@
   .ac-print-cabecalho { display: block !important; margin-bottom: 8px; }
 }
 .ac-print-cabecalho { display: none; }
+
+/* Celular e' onde a familia usa o portal: o nome sai do topo para a marca e
+   os botoes caberem na largura da tela. */
+@media (max-width: 640px) {
+  .ac-portal-topo-inner { gap: 8px; }
+  .ac-portal-marca { min-width: 0; font-size: 14px; }
+  .ac-portal-user { flex-shrink: 0; gap: 2px; }
+  .ac-portal-user > .truncate { display: none; }
+}

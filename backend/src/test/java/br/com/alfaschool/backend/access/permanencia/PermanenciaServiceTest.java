@@ -1,5 +1,6 @@
 package br.com.alfaschool.backend.access.permanencia;
 
+import br.com.alfaschool.backend.domain.access.permanencia.AccFechamento;
 import br.com.alfaschool.backend.application.access.jornada.JornadaDoDia;
 import br.com.alfaschool.backend.application.access.jornada.JornadaService;
 import br.com.alfaschool.backend.application.access.permanencia.CalculoPermanencia;
@@ -412,5 +413,46 @@ class PermanenciaServiceTest {
     private static JornadaDoDia contratoPadrao() {
         return new JornadaDoDia(UUID.randomUUID(), true, LocalTime.of(7, 0), LocalTime.of(17, 0),
                 600, 0, 0, RegraExcedente.DURACAO, false);
+    }
+
+    // ------------------------------------------------------------ reabertura
+
+    private AccFechamento fechado() {
+        AccFechamento f = new AccFechamento();
+        f.setTenantId(TENANT);
+        f.setCompetencia("2026-02");
+        f.setDataInicio(LocalDate.of(2026, 2, 1));
+        f.setDataFim(LocalDate.of(2026, 2, 28));
+        f.setStatus(AccFechamento.FECHADO);
+        return f;
+    }
+
+    @Test
+    void reabrirSemMotivoERecusado() {
+        TenantContext.setTenantId(TENANT);
+        UUID id = UUID.randomUUID();
+        when(fechamentoRepository.findByIdAndTenantId(id, TENANT)).thenReturn(Optional.of(fechado()));
+
+        assertThatThrownBy(() -> service.reabrir(id, "  "))
+                .isInstanceOf(org.springframework.web.server.ResponseStatusException.class);
+        verify(fechamentoRepository, never()).save(any());
+    }
+
+    @Test
+    void reabrirGuardaOMotivoEDescongela() {
+        TenantContext.setTenantId(TENANT);
+        UUID id = UUID.randomUUID();
+        AccFechamento f = fechado();
+        AccPresenca p = new AccPresenca();
+        p.setCongelada(true);
+        when(fechamentoRepository.findByIdAndTenantId(id, TENANT)).thenReturn(Optional.of(f));
+        when(fechamentoRepository.save(any())).thenAnswer(i -> i.getArgument(0));
+        when(presencaRepository.buscarDoPeriodo(any(), any(), any(), any())).thenReturn(List.of(p));
+
+        service.reabrir(id, "Saida lancada errada");
+
+        assertThat(f.getMotivoReabertura()).isEqualTo("Saida lancada errada");
+        assertThat(f.getReabertoEm()).isNotNull();
+        assertThat(p.isCongelada()).isFalse();
     }
 }

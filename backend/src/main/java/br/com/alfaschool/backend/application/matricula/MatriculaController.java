@@ -31,11 +31,14 @@ public class MatriculaController {
     public ResponseEntity<ApiResponse<Page<MatriculaResponse>>> list(
             @RequestParam(required = false) UUID alunoId,
             @RequestParam(required = false) UUID turmaId,
+            @RequestParam(required = false) String status,
+            @RequestParam(required = false) Integer anoLetivo,
+            @RequestParam(required = false) String q,
             @RequestParam(defaultValue = "0") int page,
             @RequestParam(defaultValue = "20") int size) {
         Pageable pageable = Paginacao.de(page, size, Sort.by("dataMatricula").descending());
         return ResponseEntity.ok(ApiResponse.of(200, "Matrículas listadas com sucesso",
-                matriculaService.list(alunoId, turmaId, pageable)));
+                matriculaService.list(alunoId, turmaId, status, anoLetivo, q, pageable)));
     }
 
     @GetMapping("/{id}")

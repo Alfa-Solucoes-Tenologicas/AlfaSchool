@@ -34,7 +34,8 @@ public record DisciplinaRequest(
         @DecimalMin(value = "0.0", message = "Nota máxima não pode ser negativa")
         @DecimalMax(value = "100.0", message = "Nota máxima não pode passar de 100") BigDecimal notaMaxima,
 
-        @DecimalMin(value = "0.0", message = "Peso não pode ser negativo") BigDecimal peso,
+        @DecimalMin(value = "0.0", message = "Peso não pode ser negativo")
+        @DecimalMax(value = "999.99", message = "Peso deve ser até 999,99") BigDecimal peso,
 
         Boolean permiteRecuperacao,
 

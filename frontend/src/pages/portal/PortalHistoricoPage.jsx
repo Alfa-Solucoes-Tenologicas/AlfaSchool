@@ -2,19 +2,18 @@ import { useState, useEffect, useCallback } from "react";
 import { accessApi, comoLista, qs } from "../../services/accessCadastrosApi";
 import { Icon } from "../../components/Icon";
 import { LinhasEstado } from "../../components/access/EstadoLista";
-import { Feedback } from "../../components/access/Feedback";
 import {
   formatarData,
   formatarHora,
   formatarDuracao,
   hojeIso,
   isoComDiferencaDeDias,
-  calcularCarga,
 } from "../../utils/tempo";
 import "../../styles/accessCadastros.css";
 
 export function PortalHistoricoPage() {
   const [filhos, setFilhos] = useState([]);
+  const [tentativa, setTentativa] = useState(0);
   const [alunoId, setAlunoId] = useState("");
   const [inicio, setInicio] = useState(isoComDiferencaDeDias(-14));
   const [fim, setFim] = useState(hojeIso());
@@ -27,11 +26,16 @@ export function PortalHistoricoPage() {
 
   useEffect(() => {
     accessApi.get("/access/portal/meus-alunos").then((r) => {
-      const lista = r.ok ? comoLista(r.data) : [];
+      if (!r.ok) {
+        setErro(r.erro);
+        return;
+      }
+      setErro("");
+      const lista = comoLista(r.data);
       setFilhos(lista);
       if (lista.length > 0) setAlunoId(lista[0].alunoId || lista[0].id);
     });
-  }, []);
+  }, [tentativa]);
 
   const consultar = useCallback(async () => {
     if (!alunoId) {
@@ -61,8 +65,9 @@ export function PortalHistoricoPage() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [alunoId]);
 
-  const realizado = (d) =>
-    typeof d.permanenciaMinutos === "number" ? d.permanenciaMinutos : calcularCarga(d.entrada, d.saida);
+  // Sem número do servidor não há conta a mostrar: o dia inconsistente ainda
+  // vai ser corrigido pela escola e calcular aqui prometia um tempo errado.
+  const realizado = (d) => d.permanenciaMinutos ?? null;
 
   const totalPeriodo = dias.reduce((s, d) => s + (realizado(d) || 0), 0);
 
@@ -104,11 +109,9 @@ export function PortalHistoricoPage() {
         </div>
       </div>
 
-      {erro && <Feedback tipo="erro" mensagem={erro} />}
-
       {dias.length > 0 && (
         <p className="ac-meta mb-2">
-          Permanência total no período: <strong>{formatarDuracao(totalPeriodo)}</strong> em {dias.length} dia(s).
+          Permanência total no período: <strong>{formatarDuracao(totalPeriodo)}</strong> em {dias.filter((d) => realizado(d) !== null).length} dia(s).
         </p>
       )}
 
@@ -137,7 +140,7 @@ export function PortalHistoricoPage() {
                   ? "Não há registro de entrada nesse intervalo."
                   : "Os dias com registro aparecem aqui."
               }
-              onTentarNovamente={consultou ? consultar : undefined}
+              onTentarNovamente={consultou ? consultar : () => setTentativa((t) => t + 1)}
             />
             {!carregando &&
               !erro &&

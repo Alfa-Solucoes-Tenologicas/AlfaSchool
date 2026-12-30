@@ -9,6 +9,9 @@ public record PortalPermanenciaDia(
         Instant saida,
         Integer permanenciaMinutos,
         Integer jornadaContratadaMinutos,
-        Double percentualCumprido
+        Double percentualCumprido,
+        Integer excedenteMinutos,
+        /** ABERTA, FECHADA, AJUSTADA ou INCONSISTENTE (fora dos totais). */
+        String status
 ) {
 }

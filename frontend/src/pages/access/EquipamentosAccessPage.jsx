@@ -1,5 +1,5 @@
 import { useState, useEffect, useCallback } from "react";
-import { accessApi, carregarAuxiliar, comoLista, comoTotal, qs } from "../../services/accessCadastrosApi";
+import { accessApi, carregarEstrutura, comoLista, comoTotal, qs } from "../../services/accessCadastrosApi";
 import { Modal } from "../../components/Modal";
 import { Pagination } from "../../components/Pagination";
 import { Icon } from "../../components/Icon";
@@ -20,12 +20,11 @@ const FUNCOES = [
 const SENTIDOS = [
   { valor: "ENTRADA", label: "Entrada" },
   { valor: "SAIDA", label: "Saída" },
-  { valor: "AMBOS", label: "Entrada e saída" },
+  { valor: "INDEFINIDO", label: "Os dois sentidos" },
 ];
 const MODOS_SINC = [
-  { valor: "PUSH", label: "Push (webhook)", ajuda: "o leitor avisa o servidor a cada evento" },
-  { valor: "POLLING", label: "Polling", ajuda: "o servidor consulta o leitor periodicamente" },
-  { valor: "MANUAL", label: "Manual", ajuda: "a sincronização só acontece quando alguém pede" },
+  { valor: "AGENTE", label: "Pelo agente local", ajuda: "o programa instalado na escola fala com o leitor" },
+  { valor: "DIRETO", label: "Direto do servidor", ajuda: "só funciona se o servidor alcançar o IP do leitor" },
 ];
 
 const FORM_VAZIO = {
@@ -33,7 +32,7 @@ const FORM_VAZIO = {
   portariaId: "",
   funcao: "MISTO",
   sentido: "ENTRADA",
-  modoSincronizacao: "PUSH",
+  modoSincronizacao: "AGENTE",
   ip: "",
   porta: "80",
   modelo: "",
@@ -72,6 +71,7 @@ export function EquipamentosAccessPage() {
   const [excluindo, setExcluindo] = useState(false);
   const [erroExcluir, setErroExcluir] = useState("");
   const [feedback, setFeedback] = useState(null);
+  const [credencial, setCredencial] = useState(null);
 
   const carregar = useCallback(
     async (p = 0) => {
@@ -81,9 +81,9 @@ export function EquipamentosAccessPage() {
         `/access/equipamentos?${qs({
           page: p,
           size: PAGE_SIZE,
-          search: busca,
+          q: busca,
           portariaId: filtroPortaria,
-          status: filtroStatus,
+          online: filtroStatus,
         })}`
       );
       if (r.ok) {
@@ -102,7 +102,7 @@ export function EquipamentosAccessPage() {
 
   useEffect(() => {
     carregar(0);
-    carregarAuxiliar("/access/portarias?size=200").then(setPortarias);
+    carregarEstrutura((mensagem) => setFeedback({ tipo: "erro", mensagem })).then((e) => setPortarias(e.portarias));
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
@@ -123,7 +123,7 @@ export function EquipamentosAccessPage() {
       portariaId: item.portariaId || "",
       funcao: item.funcao || "MISTO",
       sentido: item.sentido || "ENTRADA",
-      modoSincronizacao: item.modoSync || "PUSH",
+      modoSincronizacao: item.modoSync || "AGENTE",
       ip: item.ip || "",
       porta: String(item.porta ?? "80"),
       modelo: item.modelo || "",
@@ -185,13 +185,7 @@ export function EquipamentosAccessPage() {
       setFeedback({ tipo: "erro", mensagem: `${item.nome}: ${r.erro}` });
       return;
     }
-    const ok = r.data?.online ?? r.data?.sucesso ?? true;
-    setFeedback({
-      tipo: ok ? "sucesso" : "alerta",
-      mensagem: ok
-        ? `${item.nome} respondeu${r.data?.latenciaMs ? ` em ${r.data.latenciaMs} ms` : ""}.`
-        : `${item.nome} não respondeu. ${r.data?.mensagem || "Verifique rede e alimentação."}`,
-    });
+    setFeedback({ tipo: "sucesso", mensagem: `${item.nome} respondeu e aceitou o login.` });
     carregar(pagina);
   };
 
@@ -245,7 +239,7 @@ export function EquipamentosAccessPage() {
 
   const statusOnline = (item) => {
     const minutos = minutosDesde(item.ultimoHeartbeat);
-    const online = item.online ?? (minutos !== null && minutos <= 5);
+    const online = item.online;
     return (
       <div>
         <span className={`status-dot ${online ? "online" : "offline"}`} />
@@ -300,8 +294,8 @@ export function EquipamentosAccessPage() {
             <div className="form-field">
               <select className="form-select" value={filtroStatus} onChange={(e) => setFiltroStatus(e.target.value)}>
                 <option value="">Todos</option>
-                <option value="ONLINE">Somente online</option>
-                <option value="OFFLINE">Somente offline</option>
+                <option value="true">Somente online</option>
+                <option value="false">Somente offline</option>
               </select>
             </div>
             <button className="btn btn-brand" onClick={() => carregar(0)}>
@@ -363,9 +357,10 @@ export function EquipamentosAccessPage() {
                   </td>
                   <td className="td-muted">
                     {MODOS_SINC.find((m) => m.valor === item.modoSync)?.label || item.modoSync}
-                    {item.webhookTokenGeradoEm && (
-                      <div className="ac-meta">token em {formatarDataHora(item.webhookTokenGeradoEm)}</div>
-                    )}
+                    <div className="ac-meta">
+                      {item.temSenha ? "login guardado" : "sem login do leitor"}
+                      {item.temWebhookToken ? " · token gerado" : ""}
+                    </div>
                   </td>
                   <td>{statusOnline(item)}</td>
                   <td>
@@ -380,7 +375,15 @@ export function EquipamentosAccessPage() {
                       </button>
                       <button
                         className="btn btn-ghost btn-sm"
-                        title={item.webhookTokenGeradoEm ? "Rotacionar token de webhook" : "Gerar token de webhook"}
+                        title="Login do leitor"
+                        aria-label="Login do leitor"
+                        onClick={() => setCredencial(item)}
+                      >
+                        <Icon name="Lock" size={13} />
+                      </button>
+                      <button
+                        className="btn btn-ghost btn-sm"
+                        title={item.temWebhookToken ? "Rotacionar token de webhook" : "Gerar token de webhook"}
                         onClick={() => {
                           setErroRotacionar("");
                           setRotacionar(item);
@@ -555,15 +558,15 @@ export function EquipamentosAccessPage() {
 
       <ConfirmarModal
         aberto={!!rotacionar}
-        titulo={rotacionar?.webhookTokenGeradoEm ? "Rotacionar token de webhook" : "Gerar token de webhook"}
-        textoConfirmar={rotacionar?.webhookTokenGeradoEm ? "Rotacionar" : "Gerar"}
+        titulo={rotacionar?.temWebhookToken ? "Rotacionar token de webhook" : "Gerar token de webhook"}
+        textoConfirmar={rotacionar?.temWebhookToken ? "Rotacionar" : "Gerar"}
         variante="btn-brand"
         processando={rotacionando}
         erro={erroRotacionar}
         onConfirmar={gerarToken}
         onCancelar={() => setRotacionar(null)}
       >
-        {rotacionar?.webhookTokenGeradoEm ? (
+        {rotacionar?.temWebhookToken ? (
           <>
             <p>
               O token atual de <strong>{rotacionar.nome}</strong> deixa de funcionar imediatamente. O
@@ -577,6 +580,18 @@ export function EquipamentosAccessPage() {
           </p>
         )}
       </ConfirmarModal>
+
+      {credencial && (
+        <CredencialModal
+          equipamento={credencial}
+          onFechar={() => setCredencial(null)}
+          onSalvo={() => {
+            setCredencial(null);
+            setFeedback({ tipo: "sucesso", mensagem: "Login do leitor guardado. Use Testar conexão para conferir." });
+            carregar(pagina);
+          }}
+        />
+      )}
 
       <TokenUnico
         aberto={!!token}
@@ -599,5 +614,59 @@ export function EquipamentosAccessPage() {
         Confirma?
       </ConfirmarModal>
     </div>
+  );
+}
+
+/** Login administrativo do próprio leitor. A senha vai cifrada e não volta para a tela. */
+function CredencialModal({ equipamento, onFechar, onSalvo }) {
+  const [login, setLogin] = useState("");
+  const [senha, setSenha] = useState("");
+  const [erro, setErro] = useState("");
+  const [salvando, setSalvando] = useState(false);
+
+  const salvar = async () => {
+    if (!login.trim() || !senha) {
+      setErro("Informe o usuário e a senha do leitor.");
+      return;
+    }
+    setSalvando(true);
+    setErro("");
+    const r = await accessApi.put(`/access/equipamentos/${equipamento.id}/credenciais`, { login: login.trim(), senha });
+    setSalvando(false);
+    if (!r.ok) {
+      setErro(r.erro);
+      return;
+    }
+    onSalvo();
+  };
+
+  return (
+    <Modal
+      isOpen
+      onClose={onFechar}
+      title={`Login do leitor ${equipamento.nome}`}
+      footer={
+        <>
+          <button className="btn btn-secondary" onClick={onFechar}>Cancelar</button>
+          <button className="btn btn-brand" onClick={salvar} disabled={salvando}>{salvando ? "Salvando..." : "Salvar"}</button>
+        </>
+      }
+    >
+      <div className="form-grid">
+        <Feedback tipo="erro" mensagem={erro} />
+        <p className="form-hint">
+          É o usuário administrativo do próprio leitor Control iD.
+          {equipamento.temSenha ? " Já existe um guardado: salvar aqui substitui." : ""}
+        </p>
+        <div className="form-field">
+          <label className="form-label required" htmlFor="leitor-login">Usuário</label>
+          <input id="leitor-login" className="form-input" autoComplete="off" value={login} onChange={(e) => setLogin(e.target.value)} />
+        </div>
+        <div className="form-field">
+          <label className="form-label required" htmlFor="leitor-senha">Senha</label>
+          <input id="leitor-senha" className="form-input" type="password" autoComplete="new-password" value={senha} onChange={(e) => setSenha(e.target.value)} />
+        </div>
+      </div>
+    </Modal>
   );
 }

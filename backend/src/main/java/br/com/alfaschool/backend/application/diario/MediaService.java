@@ -5,12 +5,15 @@ import br.com.alfaschool.backend.application.diario.strategy.EducationRuleFactor
 import br.com.alfaschool.backend.application.diario.strategy.EducationRuleStrategy;
 import br.com.alfaschool.backend.domain.avaliacao.Avaliacao;
 import br.com.alfaschool.backend.domain.curso.Curso;
-import br.com.alfaschool.backend.domain.diario.*;
+import br.com.alfaschool.backend.domain.diario.Media;
+import br.com.alfaschool.backend.domain.diario.RegraAprovacao;
+import br.com.alfaschool.backend.domain.diario.StatusFrequencia;
 import br.com.alfaschool.backend.domain.matricula.Matricula;
 import br.com.alfaschool.backend.domain.nota.Nota;
 import br.com.alfaschool.backend.domain.turma.Turma;
 import br.com.alfaschool.backend.infrastructure.persistence.repository.*;
 import br.com.alfaschool.backend.security.filter.TenantContext;
+import br.com.alfaschool.backend.shared.TenantReferencia;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -18,13 +21,18 @@ import org.springframework.web.server.ResponseStatusException;
 
 import java.math.BigDecimal;
 import java.math.RoundingMode;
-import java.util.ArrayList;
-import java.util.List;
-import java.util.UUID;
+import java.util.*;
+import java.util.function.Function;
+import java.util.stream.Collectors;
 
 /**
  * Service CENTRAL para cálculo de médias e situação do aluno.
  * Toda lógica de cálculo deve estar centralizada aqui.
+ *
+ * <p>A media e' um dado DERIVADO de nota, chamada e avaliacao. Quem altera
+ * qualquer um dos tres chama {@link #recalcular} na mesma transacao: se o
+ * recalculo falhar, a alteracao tambem volta — nota nova com media velha e'
+ * boletim errado, e ninguem fica sabendo.
  */
 @Service
 public class MediaService {
@@ -36,7 +44,8 @@ public class MediaService {
     private final MatriculaRepository matriculaRepository;
     private final TurmaRepository turmaRepository;
     private final CursoRepository cursoRepository;
-    private final RegraAprovacaoRepository regraAprovacaoRepository;
+    private final DisciplinaRepository disciplinaRepository;
+    private final RegraAprovacaoService regraAprovacaoService;
     private final EducationRuleFactory educationRuleFactory;
 
     public MediaService(
@@ -47,7 +56,8 @@ public class MediaService {
             MatriculaRepository matriculaRepository,
             TurmaRepository turmaRepository,
             CursoRepository cursoRepository,
-            RegraAprovacaoRepository regraAprovacaoRepository,
+            DisciplinaRepository disciplinaRepository,
+            RegraAprovacaoService regraAprovacaoService,
             EducationRuleFactory educationRuleFactory) {
         this.mediaRepository = mediaRepository;
         this.notaRepository = notaRepository;
@@ -56,117 +66,81 @@ public class MediaService {
         this.matriculaRepository = matriculaRepository;
         this.turmaRepository = turmaRepository;
         this.cursoRepository = cursoRepository;
-        this.regraAprovacaoRepository = regraAprovacaoRepository;
+        this.disciplinaRepository = disciplinaRepository;
+        this.regraAprovacaoService = regraAprovacaoService;
         this.educationRuleFactory = educationRuleFactory;
     }
 
     /**
-     * Calcula a média do aluno em uma disciplina específica.
-     * Este é o método CENTRAL para cálculo de média.
+     * Calcula a média do aluno em uma disciplina, em um período
+     * ({@code null} = o ano inteiro).
      */
     @Transactional
     public MediaResponse calcularMedia(UUID matriculaId, UUID disciplinaId, String periodo) {
         UUID tenantId = requiredTenant();
-
-        // Buscar matrícula
-        Matricula matricula = matriculaRepository.findById(matriculaId)
-                .filter(m -> tenantId.equals(m.getTenantId()) && !Boolean.TRUE.equals(m.getDeleted()))
-                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Matrícula não encontrada"));
-
-        // Buscar turma e curso para obter as regras
-        Turma turma = turmaRepository.findById(matricula.getTurmaId())
-                .filter(t -> !Boolean.TRUE.equals(t.getDeleted()))
-                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Turma não encontrada"));
-
-        Curso curso = cursoRepository.findById(turma.getCursoId())
-                .filter(c -> !Boolean.TRUE.equals(c.getDeleted()))
-                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Curso não encontrado"));
-
-        // Obter regras de aprovação
-        RegraAprovacao regra = obterRegraAprovacao(tenantId, curso.getNivel());
-        EducationRuleStrategy strategy = educationRuleFactory.getStrategyByNivel(curso.getNivel());
-
-        // Buscar ou criar registro de média
-        Media media = mediaRepository
-                .findByTenantIdAndMatriculaIdAndDisciplinaIdAndPeriodoAndDeletedFalse(
-                        tenantId, matriculaId, disciplinaId, periodo)
-                .orElseGet(() -> {
-                    Media m = new Media();
-                    m.setTenantId(tenantId);
-                    m.setMatriculaId(matriculaId);
-                    m.setDisciplinaId(disciplinaId);
-                    m.setTurmaId(matricula.getTurmaId());
-                    m.setPeriodo(periodo);
-                    return m;
-                });
-
-        // Calcular frequência
-        calcularFrequencia(media, tenantId, matriculaId, disciplinaId);
-
-        // Coleta as notas com peso uma vez. A media NUMERICA e' a do nivel
-        // (infantil devolve null de proposito); a `base` e' uma media ponderada
-        // auxiliar para derivar conceito e situacao mesmo no infantil — sem ela
-        // o boletim do infantil ficava totalmente vazio (media e conceito nulos).
-        List<EducationRuleStrategy.NotaComPeso> notasComPeso =
-                coletarNotasComPeso(tenantId, matriculaId, disciplinaId, turma.getId(), periodo);
-        BigDecimal mediaNotas = notasComPeso.isEmpty() ? null : strategy.calcularMedia(notasComPeso);
-        BigDecimal base = mediaNotas != null
-                ? mediaNotas
-                : (notasComPeso.isEmpty() ? null : mediaBase(notasComPeso));
-
-        if (strategy.usaNotaNumerica(regra)) {
-            media.setMedia(mediaNotas);
-        }
-
-        // Determinar situação
-        media.setSituacao(strategy.determinarSituacao(
-                base,
-                media.getPercentualFrequencia(),
-                regra));
-
-        // Converter para conceito se necessário
-        if (!strategy.usaNotaNumerica(regra) || (regra.getUsaConceito() != null && regra.getUsaConceito())) {
-            media.setConceito(strategy.converterParaConceito(base, regra));
-        }
-
-        return MediaResponse.from(mediaRepository.save(media));
+        Matricula matricula = matriculaDoTenant(tenantId, matriculaId);
+        TenantReferencia.exigir(disciplinaRepository, disciplinaId, "Disciplina não encontrada nesta escola.");
+        String chave = periodo == null || periodo.isBlank() ? null : periodo.trim();
+        return calcular(tenantId, matricula, disciplinaId, regrasDaTurma(tenantId, matricula.getTurmaId()),
+                Collections.singleton(chave)).get(0);
     }
 
     /**
-     * Recalcula todas as médias de uma matrícula.
+     * Refaz a média destas matrículas na disciplina: a do ano e a de cada
+     * período que tenha nota ou média gravada. Chamado sempre que nota, chamada
+     * ou avaliação muda.
+     */
+    @Transactional
+    public List<MediaResponse> recalcular(Collection<UUID> matriculaIds, UUID disciplinaId) {
+        UUID tenantId = requiredTenant();
+        Set<UUID> ids = matriculaIds.stream().filter(Objects::nonNull)
+                .collect(Collectors.toCollection(LinkedHashSet::new));
+        if (ids.isEmpty()) {
+            return List.of();
+        }
+        Map<UUID, Regras> regrasPorTurma = new HashMap<>();
+        List<MediaResponse> resultado = new ArrayList<>();
+        for (Matricula m : matriculaRepository.findAllById(ids)) {
+            if (!tenantId.equals(m.getTenantId()) || Boolean.TRUE.equals(m.getDeleted())) {
+                continue;
+            }
+            Regras regras = regrasPorTurma.computeIfAbsent(m.getTurmaId(), t -> regrasDaTurma(tenantId, t));
+            resultado.addAll(calcular(tenantId, m, disciplinaId, regras, null));
+        }
+        return resultado;
+    }
+
+    /** Refaz a média de todos os alunos ativos da turma na disciplina. */
+    @Transactional
+    public List<MediaResponse> recalcularTurma(UUID turmaId, UUID disciplinaId) {
+        UUID tenantId = requiredTenant();
+        regrasDaTurma(tenantId, turmaId);
+        TenantReferencia.exigir(disciplinaRepository, disciplinaId, "Disciplina não encontrada nesta escola.");
+        return recalcular(matriculaRepository.listarAlunosAtivos(tenantId, turmaId).stream()
+                .map(MatriculaRepository.AlunoDaTurma::getMatriculaId).toList(), disciplinaId);
+    }
+
+    /**
+     * Recalcula todas as médias de uma matrícula: as que já existem e as das
+     * disciplinas em que ela tem nota ou chamada mas ainda não tem média.
      */
     @Transactional
     public List<MediaResponse> recalcularTodasMedias(UUID matriculaId) {
         UUID tenantId = requiredTenant();
+        Matricula matricula = matriculaDoTenant(tenantId, matriculaId);
+        Regras regras = regrasDaTurma(tenantId, matricula.getTurmaId());
 
-        // Buscar todas as médias existentes da matrícula
-        List<Media> medias = mediaRepository.findByTenantIdAndMatriculaIdAndDeletedFalse(tenantId, matriculaId);
+        Set<UUID> disciplinas = new LinkedHashSet<>();
+        mediaRepository.findByTenantIdAndMatriculaIdAndDeletedFalse(tenantId, matriculaId)
+                .forEach(m -> disciplinas.add(m.getDisciplinaId()));
+        disciplinas.addAll(avaliacaoRepository.disciplinasDaMatricula(tenantId, matriculaId));
+        disciplinas.addAll(frequenciaRepository.disciplinasDaMatricula(tenantId, matriculaId));
 
         List<MediaResponse> resultado = new ArrayList<>();
-        for (Media m : medias) {
-            resultado.add(calcularMedia(matriculaId, m.getDisciplinaId(), m.getPeriodo()));
+        for (UUID disciplinaId : disciplinas) {
+            resultado.addAll(calcular(tenantId, matricula, disciplinaId, regras, null));
         }
-
         return resultado;
-    }
-
-    /**
-     * Recalcula a média quando uma nota é alterada.
-     * Este método deve ser chamado pelo NotaService ao salvar/atualizar uma nota.
-     */
-    @Transactional
-    public void recalcularAposAlteracaoNota(UUID matriculaId, UUID avaliacaoId) {
-        UUID tenantId = requiredTenant();
-
-        // Buscar avaliação para obter disciplinaId e período
-        Avaliacao avaliacao = avaliacaoRepository.findById(avaliacaoId)
-                .filter(a -> !Boolean.TRUE.equals(a.getDeleted()))
-                .orElse(null);
-
-        if (avaliacao == null) return;
-
-        // Recalcular média
-        calcularMedia(matriculaId, avaliacao.getDisciplinaId(), avaliacao.getPeriodo());
     }
 
     /**
@@ -195,77 +169,115 @@ public class MediaService {
 
     // ==================== MÉTODOS PRIVADOS ====================
 
-    private void calcularFrequencia(Media media, UUID tenantId, UUID matriculaId, UUID disciplinaId) {
-        // Contar total de frequências
-        long total = frequenciaRepository.countByMatriculaAndDisciplina(tenantId, matriculaId, disciplinaId);
+    /** O que decide a aprovação na turma: vem do nível do curso. */
+    private record Regras(RegraAprovacao regra, EducationRuleStrategy strategy) {}
 
-        if (total == 0) {
-            media.setTotalAulas(0);
-            media.setTotalPresencas(0);
-            media.setTotalFaltas(0);
-            media.setTotalJustificadas(0);
-            media.setPercentualFrequencia(null);
-            return;
+    /** Nota já casada com o período da avaliação dela. */
+    private record Lancamento(String periodo, EducationRuleStrategy.NotaComPeso nota) {}
+
+    /** {@code periodos} nulo = o ano mais todo período com nota ou média gravada. */
+    private List<MediaResponse> calcular(UUID tenantId, Matricula matricula, UUID disciplinaId,
+                                         Regras regras, Set<String> periodos) {
+        Map<String, Media> existentes = new HashMap<>();
+        mediaRepository.findByTenantIdAndMatriculaIdAndDisciplinaIdAndDeletedFalse(
+                tenantId, matricula.getId(), disciplinaId).forEach(m -> existentes.put(m.getPeriodo(), m));
+        List<Lancamento> lancamentos = coletarNotasComPeso(tenantId, matricula.getId(), disciplinaId);
+        Map<StatusFrequencia, Long> chamadas = new HashMap<>();
+        frequenciaRepository.contarPorStatus(tenantId, matricula.getId(), disciplinaId)
+                .forEach(c -> chamadas.merge(c.getStatus(), c.getTotal(), Long::sum));
+
+        Set<String> alvo = new LinkedHashSet<>();
+        if (periodos != null) {
+            alvo.addAll(periodos);
+        } else {
+            alvo.add(null);
+            alvo.addAll(existentes.keySet());
+            lancamentos.forEach(l -> alvo.add(l.periodo()));
         }
 
-        // Contar presenças (PRESENTE + ATRASADO)
-        long presentes = frequenciaRepository.countByMatriculaAndDisciplinaAndStatus(
-                tenantId, matriculaId, disciplinaId, StatusFrequencia.PRESENTE);
-        long atrasados = frequenciaRepository.countByMatriculaAndDisciplinaAndStatus(
-                tenantId, matriculaId, disciplinaId, StatusFrequencia.ATRASADO);
-
-        // Contar ausências
-        long ausentes = frequenciaRepository.countByMatriculaAndDisciplinaAndStatus(
-                tenantId, matriculaId, disciplinaId, StatusFrequencia.AUSENTE);
-
-        // Contar justificadas
-        long justificadas = frequenciaRepository.countByMatriculaAndDisciplinaAndStatus(
-                tenantId, matriculaId, disciplinaId, StatusFrequencia.JUSTIFICADO);
-
-        long totalPresencas = presentes + atrasados + justificadas;
-        long totalFaltas = ausentes;
-
-        media.setTotalAulas((int) total);
-        media.setTotalPresencas((int) totalPresencas);
-        media.setTotalFaltas((int) totalFaltas);
-        media.setTotalJustificadas((int) justificadas);
-
-        // Calcular percentual: (presenças / total) * 100
-        BigDecimal percentual = BigDecimal.valueOf(totalPresencas)
-                .multiply(BigDecimal.valueOf(100))
-                .divide(BigDecimal.valueOf(total), 2, RoundingMode.HALF_UP);
-        media.setPercentualFrequencia(percentual);
+        List<MediaResponse> resultado = new ArrayList<>();
+        for (String periodo : alvo) {
+            Media media = existentes.get(periodo);
+            if (media == null) {
+                media = new Media();
+                media.setTenantId(tenantId);
+                media.setMatriculaId(matricula.getId());
+                media.setDisciplinaId(disciplinaId);
+                media.setPeriodo(periodo);
+            }
+            // Acompanha a transferencia de turma: a media pertence a matricula, e
+            // precisa aparecer na lista da turma em que o aluno esta' hoje.
+            media.setTurmaId(matricula.getTurmaId());
+            aplicarFrequencia(media, chamadas);
+            aplicarNotas(media, regras, lancamentos.stream()
+                    .filter(l -> periodo == null || periodo.equals(l.periodo()))
+                    .map(Lancamento::nota).toList());
+            resultado.add(MediaResponse.from(mediaRepository.save(media)));
+        }
+        return resultado;
     }
 
-    /** Junta as notas do aluno com o peso/nota-maxima de cada avaliacao da
-     *  disciplina/turma/periodo. Lista vazia = sem avaliacao ou sem nota. */
-    private List<EducationRuleStrategy.NotaComPeso> coletarNotasComPeso(
-            UUID tenantId, UUID matriculaId, UUID disciplinaId, UUID turmaId, String periodo) {
+    private void aplicarNotas(Media media, Regras regras, List<EducationRuleStrategy.NotaComPeso> notasComPeso) {
+        EducationRuleStrategy strategy = regras.strategy();
+        RegraAprovacao regra = regras.regra();
 
-        List<Avaliacao> avaliacoes = avaliacaoRepository
-                .findByTenantIdAndTurmaIdAndDisciplinaIdAndDeletedFalse(tenantId, turmaId, disciplinaId)
-                .stream()
-                .filter(a -> periodo == null || periodo.equals(a.getPeriodo()))
-                .toList();
-        if (avaliacoes.isEmpty()) {
+        // A media NUMERICA e' a do nivel (infantil devolve null de proposito); a
+        // `base` e' uma media ponderada auxiliar para derivar conceito e situacao
+        // mesmo no infantil — sem ela o boletim do infantil ficava totalmente
+        // vazio (media e conceito nulos).
+        BigDecimal mediaNotas = notasComPeso.isEmpty() ? null : strategy.calcularMedia(notasComPeso);
+        BigDecimal base = mediaNotas != null
+                ? mediaNotas
+                : (notasComPeso.isEmpty() ? null : mediaBase(notasComPeso));
+
+        media.setMedia(strategy.usaNotaNumerica(regra) ? mediaNotas : null);
+        media.setSituacao(strategy.determinarSituacao(base, media.getPercentualFrequencia(), regra));
+        // Sempre atribuido: se a escola deixa de usar conceito, o antigo some do
+        // boletim em vez de ficar congelado ao lado da nota nova.
+        media.setConceito(!strategy.usaNotaNumerica(regra) || Boolean.TRUE.equals(regra.getUsaConceito())
+                ? strategy.converterParaConceito(base, regra)
+                : null);
+    }
+
+    private void aplicarFrequencia(Media media, Map<StatusFrequencia, Long> chamadas) {
+        long total = chamadas.values().stream().mapToLong(Long::longValue).sum();
+        long justificadas = chamadas.getOrDefault(StatusFrequencia.JUSTIFICADO, 0L);
+        // Falta justificada nao reprova: conta como presenca no percentual.
+        long presencas = chamadas.getOrDefault(StatusFrequencia.PRESENTE, 0L)
+                + chamadas.getOrDefault(StatusFrequencia.ATRASADO, 0L) + justificadas;
+
+        media.setTotalAulas((int) total);
+        media.setTotalPresencas((int) presencas);
+        media.setTotalFaltas(chamadas.getOrDefault(StatusFrequencia.AUSENTE, 0L).intValue());
+        media.setTotalJustificadas((int) justificadas);
+        media.setPercentualFrequencia(total == 0 ? null : BigDecimal.valueOf(presencas)
+                .multiply(BigDecimal.valueOf(100))
+                .divide(BigDecimal.valueOf(total), 2, RoundingMode.HALF_UP));
+    }
+
+    /**
+     * Notas da matrícula na disciplina, com peso e nota máxima da avaliação.
+     *
+     * Busca pela matricula, nao pela turma atual: quem e' transferido no meio
+     * do ano leva as notas que ja' tirou. Pela turma, elas sumiam da media.
+     */
+    private List<Lancamento> coletarNotasComPeso(UUID tenantId, UUID matriculaId, UUID disciplinaId) {
+        List<Nota> notas = notaRepository.findByMatriculaAndDisciplina(tenantId, matriculaId, disciplinaId)
+                .stream().filter(n -> n.getNotaFinal() != null).toList();
+        if (notas.isEmpty()) {
             return List.of();
         }
-
-        List<UUID> avaliacaoIds = avaliacoes.stream().map(Avaliacao::getId).toList();
-        List<Nota> notas = notaRepository.findByMatriculaAndAvaliacoes(tenantId, matriculaId, avaliacaoIds);
-
-        List<EducationRuleStrategy.NotaComPeso> notasComPeso = new ArrayList<>();
-        for (Nota nota : notas) {
-            Avaliacao av = avaliacoes.stream()
-                    .filter(a -> a.getId().equals(nota.getAvaliacaoId()))
-                    .findFirst()
-                    .orElse(null);
-            if (av != null && nota.getNotaFinal() != null) {
-                notasComPeso.add(new EducationRuleStrategy.NotaComPeso(
-                        nota, av.getPeso(), av.getNotaMaxima()));
-            }
-        }
-        return notasComPeso;
+        Map<UUID, Avaliacao> avaliacoes = avaliacaoRepository
+                .findAllById(notas.stream().map(Nota::getAvaliacaoId).toList()).stream()
+                .collect(Collectors.toMap(Avaliacao::getId, Function.identity(), (a, b) -> a));
+        return notas.stream()
+                .filter(n -> avaliacoes.containsKey(n.getAvaliacaoId()))
+                .map(n -> {
+                    Avaliacao av = avaliacoes.get(n.getAvaliacaoId());
+                    return new Lancamento(av.getPeriodo(),
+                            new EducationRuleStrategy.NotaComPeso(n, av.getPeso(), av.getNotaMaxima()));
+                })
+                .toList();
     }
 
     /** Media ponderada normalizada para 0-10. Base para derivar CONCEITO e
@@ -292,47 +304,22 @@ public class MediaService {
         return somaPonderada.divide(somaPesos, 2, RoundingMode.HALF_UP);
     }
 
-    private RegraAprovacao obterRegraAprovacao(UUID tenantId, String nivel) {
-        // Tentar encontrar regra específica do tenant
-        TipoEnsino tipo = inferirTipoEnsino(nivel);
-
-        return regraAprovacaoRepository
-                .findByTenantIdAndTipoEnsinoAndDeletedFalse(tenantId, tipo)
-                .orElseGet(() -> {
-                    // Usar regra padrão
-                    UUID defaultTenantId = UUID.fromString("00000000-0000-0000-0000-000000000000");
-                    return regraAprovacaoRepository
-                            .findByTenantIdAndTipoEnsinoAndDeletedFalse(defaultTenantId, tipo)
-                            .orElseGet(() -> criarRegraDefault(tipo));
-                });
+    private Matricula matriculaDoTenant(UUID tenantId, UUID matriculaId) {
+        return matriculaRepository.findById(matriculaId)
+                .filter(m -> tenantId.equals(m.getTenantId()) && !Boolean.TRUE.equals(m.getDeleted()))
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Matrícula não encontrada"));
     }
 
-    private TipoEnsino inferirTipoEnsino(String nivel) {
-        if (nivel == null) return TipoEnsino.FUNDAMENTAL;
-
-        String nivelLower = nivel.toLowerCase();
-        if (nivelLower.contains("infantil")) return TipoEnsino.INFANTIL;
-        if (nivelLower.contains("médio") || nivelLower.contains("medio")) return TipoEnsino.MEDIO;
-        if (nivelLower.contains("técnico") || nivelLower.contains("tecnico")) return TipoEnsino.TECNICO;
-        return TipoEnsino.FUNDAMENTAL;
-    }
-
-    private RegraAprovacao criarRegraDefault(TipoEnsino tipo) {
-        RegraAprovacao regra = new RegraAprovacao();
-        regra.setTipoEnsino(tipo);
-        regra.setNotaMinimaAprovacao(new BigDecimal("6.00"));
-        regra.setFrequenciaMinimaAprovacao(new BigDecimal("75.00"));
-        regra.setPermiteRecuperacao(true);
-
-        if (tipo == TipoEnsino.INFANTIL) {
-            regra.setUsaNotaNumerica(false);
-            regra.setUsaConceito(true);
-            regra.setConceitosPossiveis("Ótimo,Bom,Regular");
-            regra.setUsaAvaliacaoDescritiva(true);
-            regra.setPermiteRecuperacao(false);
-        }
-
-        return regra;
+    private Regras regrasDaTurma(UUID tenantId, UUID turmaId) {
+        Turma turma = turmaRepository.findById(turmaId)
+                .filter(t -> tenantId.equals(t.getTenantId()) && !Boolean.TRUE.equals(t.getDeleted()))
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Turma não encontrada"));
+        Curso curso = cursoRepository.findById(turma.getCursoId())
+                .filter(c -> tenantId.equals(c.getTenantId()) && !Boolean.TRUE.equals(c.getDeleted()))
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Curso não encontrado"));
+        return new Regras(
+                regraAprovacaoService.efetiva(tenantId, educationRuleFactory.tipoPorNivel(curso.getNivel())),
+                educationRuleFactory.getStrategyByNivel(curso.getNivel()));
     }
 
     private UUID requiredTenant() {

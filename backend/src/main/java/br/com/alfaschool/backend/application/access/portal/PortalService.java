@@ -62,7 +62,12 @@ public class PortalService {
                                a.nome                      AS nome,
                                CAST(a.unit_id AS CHAR(36)) AS unit_id,
                                ar.parentesco               AS parentesco,
-                               ar.autorizado_buscar        AS autorizado_buscar
+                               ar.autorizado_buscar        AS autorizado_buscar,
+                               (SELECT u.name FROM units u WHERE u.id = a.unit_id) AS unidade_nome,
+                               (SELECT MAX(t.nome) FROM matriculas m
+                                  JOIN turmas t ON t.id = m.turma_id AND t.deleted = FALSE
+                                 WHERE m.aluno_id = a.id AND m.tenant_id = a.tenant_id
+                                   AND m.deleted = FALSE AND m.status = 'ativa') AS turma_nome
                         FROM alunos a
                         LEFT JOIN aluno_responsaveis ar
                                ON ar.aluno_id = a.id
@@ -85,7 +90,9 @@ public class PortalService {
                     texto(t, "nome"),
                     texto(t, "unit_id") == null ? null : UUID.fromString(texto(t, "unit_id")),
                     texto(t, "parentesco"),
-                    booleano(t, "autorizado_buscar")));
+                    booleano(t, "autorizado_buscar"),
+                    texto(t, "unidade_nome"),
+                    texto(t, "turma_nome")));
         }
         return saida;
     }
@@ -94,14 +101,14 @@ public class PortalService {
     public PortalResumoDia hoje(UUID alunoId) {
         PortalIdentidadeService.PortalIdentidade id = identidadeService.resolver();
         identidadeService.exigirAcessoAoAluno(id, alunoId);
-        return permanenciaPort.resumoDoDia(id.tenantId(), alunoId, LocalDate.now());
+        return permanenciaPort.resumoDoDia(id.tenantId(), alunoId, hojeNaEscola());
     }
 
     @Transactional(readOnly = true)
     public List<PortalPermanenciaDia> historico(UUID alunoId, LocalDate inicio, LocalDate fim) {
         PortalIdentidadeService.PortalIdentidade id = identidadeService.resolver();
         identidadeService.exigirAcessoAoAluno(id, alunoId);
-        LocalDate ate = fim == null ? LocalDate.now() : fim;
+        LocalDate ate = fim == null ? hojeNaEscola() : fim;
         LocalDate de = inicio == null ? ate.minusDays(30) : inicio;
         return permanenciaPort.historico(id.tenantId(), alunoId, de, ate);
     }
@@ -158,6 +165,11 @@ public class PortalService {
             envio.setLidaEm(java.time.Instant.now());
             envioRepository.save(envio);
         }
+    }
+
+    /** O servidor roda em UTC: depois das 21h "hoje" ja era amanha para a familia. */
+    private static LocalDate hojeNaEscola() {
+        return LocalDate.now(java.time.ZoneId.of("America/Sao_Paulo"));
     }
 
     private String texto(Tuple t, String coluna) {

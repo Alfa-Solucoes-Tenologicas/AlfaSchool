@@ -48,6 +48,11 @@
 .ac-conexao.is-live .ac-conexao-label { color: var(--pn-live); }
 .ac-conexao.is-down .ac-conexao-label { color: var(--pn-dead); }
 .ac-conexao.is-wait .ac-conexao-label { color: var(--pn-accent); }
+/* As cores acima sao da TV, sempre escura. No sistema em tema claro o verde
+   dela sumia no fundo branco. */
+[data-theme="light"] .page .ac-conexao.is-live .ac-conexao-label { color: var(--color-success); }
+[data-theme="light"] .page .ac-conexao.is-down .ac-conexao-label { color: var(--color-danger); }
+[data-theme="light"] .page .ac-conexao.is-wait .ac-conexao-label { color: var(--color-warning); }
 
 .ac-conexao-hora {
   font-size: 0.78em;

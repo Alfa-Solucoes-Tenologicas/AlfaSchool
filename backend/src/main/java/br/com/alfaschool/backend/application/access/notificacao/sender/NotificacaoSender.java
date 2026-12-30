@@ -18,4 +18,12 @@ public interface NotificacaoSender {
     CanalNotificacao canal();
 
     ResultadoEnvio enviar(EnvioRequest request);
+
+    /**
+     * Por que este canal so' FINGE enviar, ou nulo quando a entrega e' real.
+     * A tela usa isto para nao dizer "enviado" de mensagem que ficou no log.
+     */
+    default String motivoSimulacao(br.com.alfaschool.backend.domain.access.notificacao.AccNotificacaoConfig config) {
+        return null;
+    }
 }

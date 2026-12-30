@@ -1,186 +1,211 @@
-import { useState, useEffect, useCallback } from "react";
+import { useState } from "react";
 import { api } from "../services/api";
+import { useConsulta } from "../hooks/useConsulta";
+import { usePermissao } from "../hooks/usePermissao";
+import { hojeIso } from "../utils/tempo";
 import { Icon } from "../components/Icon";
+import { BlocoEstado } from "../components/access/EstadoLista";
 import { Feedback } from "../components/access/Feedback";
+import { SeletorTurmaDisciplina } from "../components/diario/SeletorTurmaDisciplina";
+import { useDescarte } from "../components/diario/useDescarte";
 
-const today = new Date().toISOString().split("T")[0];
+const STATUS = [
+  { value: "PRESENTE", label: "Presente", cor: "success" },
+  { value: "AUSENTE", label: "Faltou", cor: "danger" },
+  { value: "ATRASADO", label: "Atrasado", cor: "warning" },
+  { value: "JUSTIFICADO", label: "Justificado", cor: "info" },
+];
 
-export function FrequenciaPage() {
-  const [turmas, setTurmas] = useState([]);
-  const [disciplinas, setDisciplinas] = useState([]);
-  const [turmaId, setTurmaId] = useState("");
-  const [disciplinaId, setDisciplinaId] = useState("");
-  const [data, setData] = useState(today);
-  const [alunos, setAlunos] = useState([]);
-  const [frequencias, setFrequencias] = useState({});
-  const [loading, setLoading] = useState(false);
-  const [saving, setSaving] = useState(false);
-  const [error, setError] = useState("");
-  const [feedback, setFeedback] = useState(null);
-  const [success, setSuccess] = useState("");
+async function buscarChamada(chave) {
+  const [turmaId, disciplinaId, data, aula] = chave.split("/");
+  const [alunos, registros] = await Promise.all([
+    api.get(`/diario/turmas/${turmaId}/alunos`),
+    api.get(`/frequencias/diario?turmaId=${turmaId}&disciplinaId=${disciplinaId}&data=${data}`),
+  ]);
+  const daAula = (registros || []).filter((r) => (r.numeroAula ?? 1) === Number(aula));
+  return { alunos: alunos || [], registros: Object.fromEntries(daAula.map((r) => [r.alunoId, r])) };
+}
 
-  useEffect(() => {
-    api.get("/turmas?size=100").then(d => setTurmas(d?.content || d || [])).catch(() => {});
-    api.get("/disciplinas/ativas").then(d => setDisciplinas(Array.isArray(d) ? d : d?.content || [])).catch(() => {});
-  }, []);
+/** Chamada de uma aula. `chave` = turma/disciplina/data/aula, também usada como key do React. */
+function Chamada({ chave, onAlterado }) {
+  const { pode } = usePermissao();
+  const podeLancar = pode("DIARIO_LANCAR");
+  const chamada = useConsulta(chave, buscarChamada);
+  const [rascunho, setRascunho] = useState({});
+  const [salvando, setSalvando] = useState(false);
+  const [aviso, setAviso] = useState(null);
 
-  const loadAlunos = useCallback(async () => {
-    if (!turmaId) return;
-    setLoading(true); setError("");
-    try {
-      const [matriculas, freqs] = await Promise.all([
-        api.get(`/matriculas?turmaId=${turmaId}`),
-        disciplinaId && data
-          ? api.get(`/frequencias?turmaId=${turmaId}&disciplinaId=${disciplinaId}&inicio=${data}&fim=${data}`)
-          : Promise.resolve([])
-      ]);
-      const alunoIds = (matriculas?.content || matriculas || []).map(m => m.alunoId);
-      const alunoDetails = await Promise.all(
-        alunoIds.map(id => api.get(`/alunos/${id}`).catch(() => null))
-      );
-      setAlunos(alunoDetails.filter(Boolean));
-      const freqMap = {};
-      (freqs || []).forEach(f => { freqMap[f.alunoId] = f; });
-      const initialPresenca = {};
-      alunoIds.forEach(id => { initialPresenca[id] = freqMap[id] ? freqMap[id].presente : true; });
-      setFrequencias(initialPresenca);
-    } catch (err) { setError(err.message); }
-    finally { setLoading(false); }
-  }, [turmaId, disciplinaId, data]);
+  const alunos = chamada.dados?.alunos ?? [];
+  const registros = chamada.dados?.registros ?? {};
 
-  useEffect(() => { if (turmaId) loadAlunos(); }, [turmaId, disciplinaId, data]);
+  if (chamada.carregando || chamada.erro || alunos.length === 0) {
+    return (
+      <BlocoEstado carregando={chamada.carregando} erro={chamada.erro} vazio={alunos.length === 0} icone="Users"
+        tituloVazio="Nenhum aluno com matrícula ativa nesta turma"
+        textoVazio="A secretaria inclui alunos na turma pela tela Matrículas."
+        onTentarNovamente={chamada.recarregar} />
+    );
+  }
 
-  const togglePresenca = (alunoId) => {
-    setFrequencias(prev => ({ ...prev, [alunoId]: !prev[alunoId] }));
+  const statusDe = (id) => rascunho[id]?.status ?? registros[id]?.status
+    ?? (registros[id] ? (registros[id].presente ? "PRESENTE" : "AUSENTE") : "PRESENTE");
+  const obsDe = (id) => rascunho[id]?.obs ?? registros[id]?.obs ?? "";
+  const mudar = (id, campo, v) => {
+    setAviso(null);
+    onAlterado(true);
+    setRascunho((r) => ({ ...r, [id]: { ...r[id], [campo]: v } }));
   };
+
+  const todosPresentes = () => {
+    setAviso(null);
+    onAlterado(true);
+    setRascunho((r) => Object.fromEntries(alunos.map((a) => [a.alunoId, { ...r[a.alunoId], status: "PRESENTE" }])));
+  };
+
+  const registrados = alunos.filter((a) => registros[a.alunoId]).length;
+  const alterado = Object.keys(rascunho).length > 0;
 
   const salvar = async () => {
-    if (!turmaId || !disciplinaId || !data) { setFeedback({ tipo: "alerta", mensagem: "Selecione a turma, a disciplina e a data." }); return; }
-    setSaving(true); setSuccess(""); setError("");
+    const [turmaId, disciplinaId, data, aula] = chave.split("/");
+    setSalvando(true);
+    setAviso(null);
     try {
-      await Promise.all(alunos.map(aluno =>
-        api.post("/frequencias", {
-          alunoId: aluno.id, turmaId, disciplinaId, data,
-          presente: frequencias[aluno.id] !== false
-        }).catch(() => {})
-      ));
-      setSuccess("Frequência salva com sucesso!");
-      setTimeout(() => setSuccess(""), 3000);
-    } catch (err) { setError(err.message); }
-    finally { setSaving(false); }
+      await api.post("/frequencias/lote", {
+        turmaId, disciplinaId, data, numeroAula: Number(aula),
+        frequencias: alunos.map((a) => ({
+          alunoId: a.alunoId, status: statusDe(a.alunoId), obs: obsDe(a.alunoId).trim() || null,
+        })),
+      });
+      setRascunho({});
+      onAlterado(false);
+      setAviso({ tipo: "sucesso", mensagem: `Chamada salva para ${alunos.length} aluno(s).` });
+      chamada.recarregar();
+    } catch (e) {
+      setAviso({ tipo: "erro", mensagem: `A chamada não foi salva. ${e.message}` });
+    } finally {
+      setSalvando(false);
+    }
   };
 
-  const presentes = Object.values(frequencias).filter(Boolean).length;
-  const ausentes = alunos.length - presentes;
+  return (
+    <>
+      <div className="flex items-center gap-2" style={{ flexWrap: "wrap" }}>
+        {STATUS.map((s) => (
+          <span key={s.value} className={`badge badge-${s.cor}`}>
+            {s.label}: {alunos.filter((a) => statusDe(a.alunoId) === s.value).length}
+          </span>
+        ))}
+        <span className="ac-meta">
+          {registrados === 0 ? "Chamada ainda não registrada."
+            : registrados < alunos.length ? `${alunos.length - registrados} aluno(s) sem registro nesta aula.`
+              : "Chamada já registrada; você pode corrigir."}
+        </span>
+        {podeLancar && (
+          <button type="button" className="btn btn-secondary btn-sm" disabled={salvando}
+            onClick={todosPresentes}>
+            <Icon name="CheckSquare" size={13} /> Todos presentes
+          </button>
+        )}
+      </div>
+
+      <div className="mt-3">
+        {alunos.map((a, i) => {
+          const atual = statusDe(a.alunoId);
+          return (
+            <div key={a.alunoId} style={{
+              display: "flex", flexWrap: "wrap", gap: 10, alignItems: "center",
+              padding: "12px 0", borderBottom: "1px solid var(--color-border)",
+            }}>
+              <div style={{ flex: "1 1 200px", minWidth: 0 }}>
+                <strong style={{ color: "var(--color-text)" }}>{i + 1}. {a.nome}</strong>
+                <div className="ac-meta">Matrícula {a.numeroMatricula || "—"}</div>
+              </div>
+              <div role="group" aria-label={`Situação de ${a.nome}`} style={{ display: "flex", flexWrap: "wrap", gap: 6 }}>
+                {STATUS.map((s) => {
+                  const ligado = atual === s.value;
+                  return (
+                    <button key={s.value} type="button" className="btn btn-secondary btn-sm" aria-pressed={ligado}
+                      disabled={!podeLancar || salvando} onClick={() => mudar(a.alunoId, "status", s.value)}
+                      style={ligado ? {
+                        background: `var(--color-${s.cor}-dim)`, borderColor: `var(--color-${s.cor})`, color: `var(--color-${s.cor})`,
+                      } : undefined}>
+                      {s.label}
+                    </button>
+                  );
+                })}
+              </div>
+              {(atual !== "PRESENTE" || obsDe(a.alunoId)) && (
+                <input className="form-input" style={{ flex: "1 1 200px" }} maxLength={255}
+                  aria-label={`Observação de ${a.nome}`} placeholder="Observação (opcional)"
+                  value={obsDe(a.alunoId)} disabled={!podeLancar || salvando}
+                  onChange={(e) => mudar(a.alunoId, "obs", e.target.value)} />
+              )}
+            </div>
+          );
+        })}
+      </div>
+
+      <div className="mt-3">
+        <Feedback tipo={aviso?.tipo} mensagem={aviso?.mensagem} onFechar={() => setAviso(null)} />
+        {podeLancar ? (
+          <div className="flex items-center gap-3" style={{ flexWrap: "wrap" }}>
+            <button type="button" className="btn btn-brand" onClick={salvar}
+              disabled={salvando || (!alterado && registrados === alunos.length)}>
+              <Icon name="Save" size={14} /> {salvando ? "Salvando..." : "Salvar chamada"}
+            </button>
+            {alterado && !salvando && <span className="ac-meta">Há alterações não salvas.</span>}
+          </div>
+        ) : (
+          <p className="form-hint">Seu perfil consulta a frequência, mas não faz a chamada.</p>
+        )}
+      </div>
+    </>
+  );
+}
+
+export function FrequenciaPage() {
+  const [turmaId, setTurmaId] = useState("");
+  const [disciplinaId, setDisciplinaId] = useState("");
+  const [data, setData] = useState(hojeIso);
+  const [aula, setAula] = useState("1");
+
+  const descarte = useDescarte();
+  const trocar = (definir) => (v) => descarte.tentar(() => definir(v));
+
+  const chave = turmaId && disciplinaId && data ? `${turmaId}/${disciplinaId}/${data}/${aula}` : null;
 
   return (
     <div className="page">
       <div className="page-header">
         <div>
-          <h1 className="page-title">Diário de Frequência</h1>
-          <p className="page-subtitle">Registre a presença dos alunos por turma e disciplina</p>
+          <h1 className="page-title">Frequência</h1>
+          <p className="page-subtitle">Faça a chamada da turma por disciplina e aula</p>
         </div>
       </div>
+
+      <SeletorTurmaDisciplina prefixo="frequencia" turmaId={turmaId} onTurma={trocar(setTurmaId)}
+        disciplinaId={disciplinaId} onDisciplina={trocar(setDisciplinaId)}>
+        <div className="form-field">
+          <label className="form-label" htmlFor="frequencia-data">Data</label>
+          <input id="frequencia-data" className="form-input" type="date" value={data} onChange={(e) => trocar(setData)(e.target.value)} />
+        </div>
+        <div className="form-field">
+          <label className="form-label" htmlFor="frequencia-aula">Aula do dia</label>
+          <select id="frequencia-aula" className="form-select" value={aula} onChange={(e) => trocar(setAula)(e.target.value)}>
+            {Array.from({ length: 20 }, (_, i) => <option key={i} value={i + 1}>{i + 1}ª aula</option>)}
+          </select>
+        </div>
+      </SeletorTurmaDisciplina>
 
       <div className="card">
         <div className="card-body">
-          <div className="filter-bar">
-            <div className="form-field" style={{ flex: 1 }}>
-              <label className="form-label" htmlFor="frequencia-turma-id">Turma</label>
-              <select id="frequencia-turma-id" className="form-select" value={turmaId} onChange={e => setTurmaId(e.target.value)}>
-                <option value="">Selecione uma turma</option>
-                {turmas.map(t => <option key={t.id} value={t.id}>{t.nome} — {t.anoLetivo}</option>)}
-              </select>
-            </div>
-            <div className="form-field" style={{ flex: 1 }}>
-              <label className="form-label" htmlFor="frequencia-disciplina-id">Disciplina</label>
-              <select id="frequencia-disciplina-id" className="form-select" value={disciplinaId} onChange={e => setDisciplinaId(e.target.value)}>
-                <option value="">Selecione uma disciplina</option>
-                {disciplinas.map(d => <option key={d.id} value={d.id}>{d.nome}</option>)}
-              </select>
-            </div>
-            <div className="form-field">
-              <label className="form-label" htmlFor="frequencia-data">Data</label>
-              <input id="frequencia-data" className="form-input" type="date" value={data} onChange={e => setData(e.target.value)} />
-            </div>
-          </div>
+          {chave ? <Chamada key={chave} chave={chave} onAlterado={descarte.marcar} /> : (
+            <BlocoEstado vazio icone="CalendarCheck" tituloVazio="Escolha a turma, a disciplina e a data"
+              textoVazio="A lista de alunos aparece aqui para a chamada." />
+          )}
         </div>
       </div>
-
-      {alunos.length > 0 && (
-        <div className="card" style={{ marginTop: "0.5rem" }}>
-          <div className="card-body" style={{ display: "flex", gap: "2rem" }}>
-            <span style={{ color: "var(--color-text-muted)" }}>
-              <strong style={{ color: "var(--color-success)" }}>{presentes}</strong> presentes
-            </span>
-            <span style={{ color: "var(--color-text-muted)" }}>
-              <strong style={{ color: "var(--color-danger)" }}>{ausentes}</strong> ausentes
-            </span>
-            <span style={{ color: "var(--color-text-muted)" }}>{alunos.length} total</span>
-          </div>
-        </div>
-      )}
-
-      {error && <div className="login-error"><Icon name="AlertCircle" size={14} /> {error}</div>}
-
-      <Feedback tipo={feedback?.tipo} mensagem={feedback?.mensagem} onFechar={() => setFeedback(null)} />
-      {success && <div className="login-error" style={{ background: "var(--color-success-bg)", color: "var(--color-success)", border: "1px solid var(--color-success)" }}>
-        <Icon name="CheckCircle" size={14} /> {success}
-      </div>}
-
-      {loading ? (
-        <div className="table-wrapper">
-          {Array.from({ length: 5 }).map((_, i) => <div key={i} className="skeleton skeleton-text" style={{ margin: "0.5rem 0", height: "3rem" }} />)}
-        </div>
-      ) : !turmaId ? (
-        <div className="empty-state" style={{ padding: "3rem" }}>
-          <div className="empty-state-icon"><Icon name="CalendarCheck" size={32} /></div>
-          <h3>Selecione uma turma</h3>
-          <p>Escolha a turma, disciplina e data para registrar a frequência.</p>
-        </div>
-      ) : alunos.length === 0 ? (
-        <div className="empty-state" style={{ padding: "3rem" }}>
-          <div className="empty-state-icon"><Icon name="Users" size={32} /></div>
-          <h3>Nenhum aluno matriculado</h3>
-          <p>Esta turma não possui alunos matriculados.</p>
-        </div>
-      ) : (
-        <>
-          <div className="table-wrapper">
-            <table className="data-table">
-              <thead>
-                <tr><th>#</th><th>Aluno</th><th>CPF</th><th style={{ textAlign: "center" }}>Presente</th></tr>
-              </thead>
-              <tbody>
-                {alunos.map((aluno, idx) => (
-                  <tr key={aluno.id} style={{ cursor: "pointer" }} onClick={() => togglePresenca(aluno.id)}>
-                    <td className="td-muted">{idx + 1}</td>
-                    <td><strong>{aluno.nome}</strong></td>
-                    <td className="td-muted">{aluno.cpf || "—"}</td>
-                    <td style={{ textAlign: "center" }}>
-                      <span className={`badge ${frequencias[aluno.id] !== false ? "badge-success" : "badge-danger"}`}
-                        style={{ minWidth: "5rem", cursor: "pointer" }}>
-                        {frequencias[aluno.id] !== false ? "✓ Presente" : "✗ Ausente"}
-                      </span>
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-          <div style={{ display: "flex", justifyContent: "flex-end", padding: "1rem 0", gap: "1rem" }}>
-            <button className="btn btn-secondary" onClick={() => {
-              const all = {};
-              alunos.forEach(a => { all[a.id] = true; });
-              setFrequencias(all);
-            }}>Todos Presentes</button>
-            <button className="btn btn-brand" onClick={salvar} disabled={saving}>
-              <Icon name="Save" size={14} />
-              {saving ? "Salvando..." : "Salvar Frequência"}
-            </button>
-          </div>
-        </>
-      )}
+      {descarte.janela}
     </div>
   );
 }

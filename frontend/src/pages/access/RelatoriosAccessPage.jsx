@@ -1,8 +1,8 @@
 import { useState, useEffect, useCallback } from "react";
-import { accessApi, carregarAuxiliar, comoLista, qs } from "../../services/accessCadastrosApi";
+import { accessApi, carregarEstrutura, comoLista, qs } from "../../services/accessCadastrosApi";
 import { Icon } from "../../components/Icon";
 import { LinhasEstado } from "../../components/access/EstadoLista";
-import { Feedback, Aviso } from "../../components/access/Feedback";
+import { Aviso } from "../../components/access/Feedback";
 import { exportarCsv } from "../../utils/exportCsv";
 import {
   formatarData,
@@ -12,9 +12,37 @@ import {
   hojeIso,
   isoComDiferencaDeDias,
 } from "../../utils/tempo";
+import { SePermitido } from "../../components/SePermitido";
+import { FiltroAluno } from "../../components/access/FiltroAluno";
 import "../../styles/accessCadastros.css";
 
+const LINHAS_NA_TELA = 500;
+const LIMITE_SERVIDOR = 5000;
+
 const dur = (v) => (v === null || v === undefined || v === "" ? "—" : formatarDuracao(Number(v)));
+
+// O servidor devolve o código do enum; na tela e no CSV sai o nome.
+const ROTULOS = {
+  TENTATIVA_NAO_AUTORIZADA: "Retirada não autorizada",
+  PESSOA_DESCONHECIDA: "Pessoa não reconhecida",
+  RESTRICAO_JUDICIAL: "Restrição judicial",
+  RETIRADA_MANUAL: "Retirada manual",
+  HORARIO_EXCEDIDO: "Não retirado no horário",
+  EQUIPAMENTO_OFFLINE: "Equipamento fora do ar",
+  SAIDA_SEM_REGISTRO: "Saída sem registro",
+  ENTRADA_DUPLICADA: "Entrada duplicada",
+  BAIXA: "Baixa",
+  MEDIA: "Média",
+  ALTA: "Alta",
+  CRITICA: "Crítica",
+  ABERTA: "Aberta",
+  EM_TRATATIVA: "Em tratativa",
+  FECHADA: "Fechada",
+  HORARIO: "Por horário",
+  DURACAO: "Por duração",
+  AMBOS: "Horário e duração",
+};
+const rotuloEnum = (v) => ROTULOS[v] || v || "—";
 
 /**
  * Cada relatório declara seu endpoint, as colunas da tela e os filtros extras
@@ -63,7 +91,7 @@ const RELATORIOS = [
       { key: "alunoNome", label: "Aluno" },
       { key: "turmaNome", label: "Turma" },
       { key: "jornadaNome", label: "Jornada" },
-      { key: "regraExcedente", label: "Regra" },
+      { key: "regraExcedente", label: "Regra", format: rotuloEnum },
       { key: "excedenteMinutos", label: "Excedente", format: dur },
     ],
   },
@@ -120,10 +148,10 @@ const RELATORIOS = [
     filtros: ["turma", "aluno"],
     colunas: [
       { key: "dataHora", label: "Data e hora", format: formatarDataHora },
-      { key: "tipo", label: "Tipo" },
-      { key: "gravidade", label: "Gravidade" },
+      { key: "tipo", label: "Tipo", format: rotuloEnum },
+      { key: "gravidade", label: "Gravidade", format: rotuloEnum },
       { key: "alunoNome", label: "Aluno" },
-      { key: "status", label: "Status" },
+      { key: "status", label: "Status", format: rotuloEnum },
       { key: "tratadaPor", label: "Tratada por" },
     ],
   },
@@ -136,11 +164,11 @@ export function RelatoriosAccessPage() {
   const [inicio, setInicio] = useState(isoComDiferencaDeDias(-30));
   const [fim, setFim] = useState(hojeIso());
   const [turmaId, setTurmaId] = useState("");
-  const [alunoId, setAlunoId] = useState("");
+  const [aluno, setAluno] = useState(null);
+  const alunoId = aluno?.id || "";
   const [portariaId, setPortariaId] = useState("");
 
   const [turmas, setTurmas] = useState([]);
-  const [alunos, setAlunos] = useState([]);
   const [portarias, setPortarias] = useState([]);
 
   const [linhas, setLinhas] = useState([]);
@@ -150,9 +178,10 @@ export function RelatoriosAccessPage() {
   const [erroFiltro, setErroFiltro] = useState("");
 
   useEffect(() => {
-    carregarAuxiliar("/turmas?size=300").then(setTurmas);
-    carregarAuxiliar("/alunos?size=500").then(setAlunos);
-    carregarAuxiliar("/access/portarias?size=200").then(setPortarias);
+    carregarEstrutura(setErroFiltro).then((e) => {
+      setTurmas(e.turmas);
+      setPortarias(e.portarias);
+    });
   }, []);
 
   const consultar = useCallback(async () => {
@@ -238,17 +267,9 @@ export function RelatoriosAccessPage() {
               </div>
             )}
             {relatorio.filtros.includes("aluno") && (
-              <div className="form-field" style={{ flex: 1 }}>
-                <label className="form-label" htmlFor="relatoriosaccess-aluno-id">Aluno</label>
-                <select id="relatoriosaccess-aluno-id" className="form-select" value={alunoId} onChange={(e) => setAlunoId(e.target.value)}>
-                  <option value="">Todos</option>
-                  {alunos.map((a) => (
-                    <option key={a.id} value={a.id}>
-                      {a.nome}
-                    </option>
-                  ))}
-                </select>
-              </div>
+              <SePermitido perm="ALUNOS_VER">
+                <FiltroAluno aluno={aluno} onEscolher={setAluno} />
+              </SePermitido>
             )}
             {relatorio.filtros.includes("portaria") && (
               <div className="form-field" style={{ flex: 1 }}>
@@ -273,8 +294,6 @@ export function RelatoriosAccessPage() {
           {erroFiltro && <span className="form-error">{erroFiltro}</span>}
         </div>
       </div>
-
-      {erro && <Feedback tipo="erro" mensagem={erro} />}
 
       <div className="table-wrapper">
         <table className="data-table">
@@ -302,7 +321,7 @@ export function RelatoriosAccessPage() {
             />
             {!carregando &&
               !erro &&
-              linhas.map((linha, i) => (
+              linhas.slice(0, LINHAS_NA_TELA).map((linha, i) => (
                 <tr key={linha.id || i}>
                   {relatorio.colunas.map((c) => (
                     <td key={c.key} className={c.key.includes("Nome") || c.key === "data" ? "" : "td-muted"}>
@@ -317,7 +336,8 @@ export function RelatoriosAccessPage() {
 
       {linhas.length > 0 && (
         <p className="ac-meta mt-2">
-          {linhas.length} registro(s) — o CSV exportado contém exatamente estas linhas e colunas.
+          {linhas.length} registro(s){linhas.length > LINHAS_NA_TELA && `, ${LINHAS_NA_TELA} na tela`}. O CSV traz todos eles.
+          {linhas.length >= LIMITE_SERVIDOR && " O servidor corta em 5.000: reduza o período para não perder registros."}
         </p>
       )}
     </div>

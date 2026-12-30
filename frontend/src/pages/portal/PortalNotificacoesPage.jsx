@@ -1,53 +1,38 @@
-import { useState, useEffect, useCallback } from "react";
-import { accessApi, comoLista, qs } from "../../services/accessCadastrosApi";
+import { useState } from "react";
+import { api } from "../../services/api";
+import { useLista } from "../../hooks/useLista";
+import { Pagination } from "../../components/Pagination";
+import { EVENTOS } from "../../utils/notificacao";
 import { Icon } from "../../components/Icon";
 import { BlocoEstado } from "../../components/access/EstadoLista";
 import { Feedback } from "../../components/access/Feedback";
 import { formatarDataHora } from "../../utils/tempo";
 import "../../styles/accessCadastros.css";
 
-const ICONE_POR_TIPO = {
-  ENTRADA: "ArrowRight",
-  SAIDA: "ArrowLeft",
-  RETIRADA: "UserCheck",
-  OCORRENCIA: "AlertCircle",
-  AUTORIZACAO: "Key",
-  AVISO: "Bell",
+const ICONE_POR_EVENTO = {
+  ENTRADA_CONFIRMADA: "ArrowRight",
+  SAIDA_CONFIRMADA: "ArrowLeft",
+  RETIRADA_SOLICITADA: "UserCheck",
+  TENTATIVA_NAO_AUTORIZADA: "AlertCircle",
+  HORARIO_EXCEDIDO: "Clock",
+  JORNADA_PROXIMA_FIM: "Clock",
+  AUTORIZACAO_APROVADA: "Key",
 };
 
 export function PortalNotificacoesPage() {
-  const [itens, setItens] = useState([]);
-  const [carregando, setCarregando] = useState(true);
-  const [erro, setErro] = useState("");
   const [somenteNaoLidas, setSomenteNaoLidas] = useState(false);
   const [feedback, setFeedback] = useState(null);
-
-  const carregar = useCallback(async () => {
-    setCarregando(true);
-    const r = await accessApi.get(`/access/portal/notificacoes?${qs({ naoLidas: somenteNaoLidas ? true : "", page: 0, size: 50 })}`);
-    if (r.ok) {
-      setItens(comoLista(r.data));
-      setErro("");
-    } else {
-      setItens([]);
-      setErro(r.erro);
-    }
-    setCarregando(false);
-  }, [somenteNaoLidas]);
-
-  useEffect(() => {
-    carregar();
-    // recarrega ao alternar o filtro de não lidos
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [somenteNaoLidas]);
+  const { itens, erro, carregando, recarregar, paginacao } = useLista("/access/portal/notificacoes", {
+    naoLidas: somenteNaoLidas ? "true" : "",
+  });
 
   const marcarLida = async (item) => {
-    const r = await accessApi.post(`/access/portal/notificacoes/${item.id}/lida`, {});
-    if (!r.ok) {
-      setFeedback({ tipo: "erro", mensagem: r.erro });
-      return;
+    try {
+      await api.post(`/access/portal/notificacoes/${item.id}/lida`, {});
+      recarregar();
+    } catch (err) {
+      setFeedback({ tipo: "erro", mensagem: err.message });
     }
-    setItens((p) => p.map((n) => (n.id === item.id ? { ...n, lida: true } : n)));
   };
 
   return (
@@ -78,7 +63,7 @@ export function PortalNotificacoesPage() {
           icone="Bell"
           tituloVazio={somenteNaoLidas ? "Nenhum aviso não lido" : "Nenhum aviso recebido"}
           textoVazio="Avisos de entrada, saída e recados da escola aparecem aqui."
-          onTentarNovamente={carregar}
+          onTentarNovamente={recarregar}
         />
       )}
 
@@ -91,12 +76,11 @@ export function PortalNotificacoesPage() {
             style={item.lida ? { opacity: 0.72 } : undefined}
           >
             <header className="ac-filho-head">
-              <Icon name={ICONE_POR_TIPO[item.evento] || "Bell"} size={18} />
+              <Icon name={ICONE_POR_EVENTO[item.evento] || "Bell"} size={18} />
               <div>
-                <div className="ac-filho-nome">{item.assunto || item.evento}</div>
+                <div className="ac-filho-nome">{item.assunto || EVENTOS[item.evento] || "Aviso da escola"}</div>
                 <div className="ac-filho-turma">
                   {formatarDataHora(item.enviadoEm || item.createdAt)}
-                  
                 </div>
               </div>
               <span className="ac-filho-selo">
@@ -110,10 +94,12 @@ export function PortalNotificacoesPage() {
               </span>
             </header>
             <div className="ac-filho-body">
-              <p style={{ fontSize: 13.5 }}>{item.corpo}</p>
+              <p style={{ fontSize: 13.5, whiteSpace: "pre-wrap" }}>{item.corpo}</p>
             </div>
           </article>
         ))}
+
+      {!carregando && !erro && <Pagination {...paginacao} />}
     </div>
   );
 }

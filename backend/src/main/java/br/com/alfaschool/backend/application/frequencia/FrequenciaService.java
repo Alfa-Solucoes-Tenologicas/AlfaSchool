@@ -1,16 +1,16 @@
 package br.com.alfaschool.backend.application.frequencia;
 
+import br.com.alfaschool.backend.application.diario.DiarioTurmaService;
+import br.com.alfaschool.backend.application.diario.MediaService;
+import br.com.alfaschool.backend.application.diario.dto.AlunoDiarioResponse;
 import br.com.alfaschool.backend.application.diario.dto.FrequenciaLoteRequest;
 import br.com.alfaschool.backend.application.frequencia.dto.FrequenciaRequest;
 import br.com.alfaschool.backend.application.frequencia.dto.FrequenciaResponse;
 import br.com.alfaschool.backend.domain.diario.StatusFrequencia;
 import br.com.alfaschool.backend.domain.frequencia.Frequencia;
-import br.com.alfaschool.backend.domain.matricula.Matricula;
 import br.com.alfaschool.backend.domain.turma.Turma;
-import br.com.alfaschool.backend.infrastructure.persistence.repository.AlunoRepository;
 import br.com.alfaschool.backend.infrastructure.persistence.repository.DisciplinaRepository;
 import br.com.alfaschool.backend.infrastructure.persistence.repository.FrequenciaRepository;
-import br.com.alfaschool.backend.infrastructure.persistence.repository.MatriculaRepository;
 import br.com.alfaschool.backend.infrastructure.persistence.repository.TurmaRepository;
 import br.com.alfaschool.backend.shared.TenantReferencia;
 import br.com.alfaschool.backend.security.filter.TenantContext;
@@ -21,7 +21,9 @@ import org.springframework.web.server.ResponseStatusException;
 
 import java.time.LocalDate;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.UUID;
 
 @Service
@@ -29,21 +31,21 @@ public class FrequenciaService {
 
     private final FrequenciaRepository frequenciaRepository;
     private final TurmaRepository turmaRepository;
-    private final MatriculaRepository matriculaRepository;
-    private final AlunoRepository alunoRepository;
+    private final DiarioTurmaService diarioTurmaService;
+    private final MediaService mediaService;
     private final DisciplinaRepository disciplinaRepository;
 
     public FrequenciaService(
             FrequenciaRepository frequenciaRepository,
             TurmaRepository turmaRepository,
-            MatriculaRepository matriculaRepository,
-            AlunoRepository alunoRepository,
-            DisciplinaRepository disciplinaRepository) {
+            DiarioTurmaService diarioTurmaService,
+            DisciplinaRepository disciplinaRepository,
+            MediaService mediaService) {
         this.frequenciaRepository = frequenciaRepository;
         this.turmaRepository = turmaRepository;
-        this.matriculaRepository = matriculaRepository;
-        this.alunoRepository = alunoRepository;
+        this.diarioTurmaService = diarioTurmaService;
         this.disciplinaRepository = disciplinaRepository;
+        this.mediaService = mediaService;
     }
 
     public List<FrequenciaResponse> listByAluno(UUID alunoId) {
@@ -68,32 +70,16 @@ public class FrequenciaService {
     @Transactional
     public FrequenciaResponse registrar(FrequenciaRequest request) {
         UUID tenantId = requiredTenant();
+        exigirAulaValida(tenantId, request.turmaId(), request.disciplinaId(), request.data());
 
-        // Validar turma
-        Turma turma = turmaRepository.findById(request.turmaId())
-                .filter(t -> tenantId.equals(t.getTenantId()) && !Boolean.TRUE.equals(t.getDeleted()))
-                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Turma não encontrada"));
-
-        // Aluno e disciplina desta escola: sem isto a frequencia referenciava
-        // aluno de outro tenant e o nome vazava no boletim/relatorio.
-        TenantReferencia.exigir(alunoRepository, request.alunoId(), "Aluno não encontrado nesta escola.");
-        TenantReferencia.exigir(disciplinaRepository, request.disciplinaId(), "Disciplina não encontrada nesta escola.");
-
-        // Validar se data está dentro do período da turma
-        if (turma.getDataInicio() != null && request.data().isBefore(turma.getDataInicio())) {
-            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Data anterior ao início da turma");
-        }
-        if (turma.getDataFim() != null && request.data().isAfter(turma.getDataFim())) {
-            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Data posterior ao fim da turma");
-        }
-
-        // Validar aluno matriculado e ativo
-        if (request.matriculaId() != null) {
-            validateMatriculaAtiva(tenantId, request.matriculaId());
+        UUID matriculaId = matriculaDe(diarioTurmaService.alunosPorId(request.turmaId()), request.alunoId());
+        if (request.matriculaId() != null && !request.matriculaId().equals(matriculaId)) {
+            throw new ResponseStatusException(HttpStatus.UNPROCESSABLE_ENTITY,
+                    "A matrícula informada não é a deste aluno nesta turma.");
         }
 
         // Verificar duplicidade (mesmo aluno + data + aula)
-        Integer numeroAula = request.numeroAula() != null ? request.numeroAula() : 1;
+        int numeroAula = request.numeroAula() != null ? request.numeroAula() : 1;
         frequenciaRepository.findByTenantIdAndAlunoIdAndTurmaIdAndDisciplinaIdAndDataAndNumeroAulaAndDeletedFalse(
                         tenantId, request.alunoId(), request.turmaId(), request.disciplinaId(), request.data(), numeroAula)
                 .ifPresent(f -> {
@@ -101,16 +87,9 @@ public class FrequenciaService {
                             "Frequência já registrada para este aluno/data/aula");
                 });
 
-        Frequencia f = new Frequencia();
-        f.setTenantId(tenantId);
-        f.setAlunoId(request.alunoId());
-        f.setMatriculaId(request.matriculaId());
-        f.setTurmaId(request.turmaId());
-        f.setDisciplinaId(request.disciplinaId());
-        f.setData(request.data());
-        f.setNumeroAula(numeroAula);
-
-        // Define status
+        Frequencia f = nova(tenantId, request.alunoId(), request.turmaId(), request.disciplinaId(),
+                request.data(), numeroAula);
+        f.setMatriculaId(matriculaId);
         if (request.status() != null) {
             f.setStatus(request.status());
         } else {
@@ -118,10 +97,10 @@ public class FrequenciaService {
                     ? StatusFrequencia.PRESENTE
                     : StatusFrequencia.AUSENTE);
         }
-
         f.setObs(request.obs());
-
-        return FrequenciaResponse.from(frequenciaRepository.save(f));
+        Frequencia salva = frequenciaRepository.save(f);
+        mediaService.recalcular(List.of(matriculaId), request.disciplinaId());
+        return FrequenciaResponse.from(salva);
     }
 
     /**
@@ -130,57 +109,27 @@ public class FrequenciaService {
     @Transactional
     public List<FrequenciaResponse> registrarLote(FrequenciaLoteRequest request) {
         UUID tenantId = requiredTenant();
+        exigirAulaValida(tenantId, request.turmaId(), request.disciplinaId(), request.data());
 
-        // Validar turma
-        Turma turma = turmaRepository.findById(request.turmaId())
-                .filter(t -> tenantId.equals(t.getTenantId()) && !Boolean.TRUE.equals(t.getDeleted()))
-                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Turma não encontrada"));
+        int numeroAula = request.numeroAula() != null ? request.numeroAula() : 1;
+        Map<UUID, AlunoDiarioResponse> alunos = diarioTurmaService.alunosPorId(request.turmaId());
+        Map<UUID, Frequencia> daAula = chamadaDaAula(tenantId, request.turmaId(), request.disciplinaId(),
+                request.data(), numeroAula);
 
-        // Disciplina desta escola (os alunos sao validados um a um no laco).
-        TenantReferencia.exigir(disciplinaRepository, request.disciplinaId(), "Disciplina não encontrada nesta escola.");
-
-        // Validar período
-        if (turma.getDataInicio() != null && request.data().isBefore(turma.getDataInicio())) {
-            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Data anterior ao início da turma");
-        }
-        if (turma.getDataFim() != null && request.data().isAfter(turma.getDataFim())) {
-            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Data posterior ao fim da turma");
-        }
-
-        Integer numeroAula = request.numeroAula() != null ? request.numeroAula() : 1;
-        List<FrequenciaResponse> resultado = new ArrayList<>();
-
+        List<Frequencia> salvas = new ArrayList<>();
         for (FrequenciaLoteRequest.FrequenciaAlunoItem item : request.frequencias()) {
-            TenantReferencia.exigir(alunoRepository, item.alunoId(), "Aluno não encontrado nesta escola.");
-            // Verificar se já existe
-            var existente = frequenciaRepository
-                    .findByTenantIdAndAlunoIdAndTurmaIdAndDisciplinaIdAndDataAndNumeroAulaAndDeletedFalse(
-                            tenantId, item.alunoId(), request.turmaId(), request.disciplinaId(),
-                            request.data(), numeroAula);
-
-            Frequencia f;
-            if (existente.isPresent()) {
-                // Atualiza existente
-                f = existente.get();
-            } else {
-                // Cria nova
-                f = new Frequencia();
-                f.setTenantId(tenantId);
-                f.setAlunoId(item.alunoId());
-                f.setTurmaId(request.turmaId());
-                f.setDisciplinaId(request.disciplinaId());
-                f.setData(request.data());
-                f.setNumeroAula(numeroAula);
+            Frequencia f = daAula.computeIfAbsent(item.alunoId(), aluno -> nova(tenantId, aluno,
+                    request.turmaId(), request.disciplinaId(), request.data(), numeroAula));
+            // Chamada ja' feita mantem a matricula dela: corrigir a presenca de um
+            // dia passado tem de continuar possivel depois que o aluno saiu.
+            if (f.getMatriculaId() == null) {
+                f.setMatriculaId(matriculaDe(alunos, item.alunoId()));
             }
-
-            f.setMatriculaId(item.matriculaId());
             f.setStatus(item.status() != null ? item.status() : StatusFrequencia.PRESENTE);
             f.setObs(item.obs());
-
-            resultado.add(FrequenciaResponse.from(frequenciaRepository.save(f)));
+            salvas.add(frequenciaRepository.save(f));
         }
-
-        return resultado;
+        return concluir(salvas, request.disciplinaId());
     }
 
     /**
@@ -189,50 +138,31 @@ public class FrequenciaService {
     @Transactional
     public List<FrequenciaResponse> marcarTodosPresentes(UUID turmaId, UUID disciplinaId, LocalDate data, Integer numeroAula) {
         UUID tenantId = requiredTenant();
+        exigirAulaValida(tenantId, turmaId, disciplinaId, data);
 
-        // Buscar todas as matrículas ativas da turma
-        List<Matricula> matriculas = matriculaRepository.findByTenantIdAndTurmaIdAndStatusAndDeletedFalse(
-                tenantId, turmaId, "ativa");
-
-        if (matriculas.isEmpty()) {
+        Map<UUID, AlunoDiarioResponse> alunos = diarioTurmaService.alunosPorId(turmaId);
+        if (alunos.isEmpty()) {
             throw new ResponseStatusException(HttpStatus.NOT_FOUND, "Nenhuma matrícula ativa encontrada");
         }
+        int aula = numeroAula != null ? numeroAula : 1;
+        Map<UUID, Frequencia> daAula = chamadaDaAula(tenantId, turmaId, disciplinaId, data, aula);
 
-        Integer aula = numeroAula != null ? numeroAula : 1;
-        List<FrequenciaResponse> resultado = new ArrayList<>();
-
-        for (Matricula m : matriculas) {
-            var existente = frequenciaRepository
-                    .findByTenantIdAndAlunoIdAndTurmaIdAndDisciplinaIdAndDataAndNumeroAulaAndDeletedFalse(
-                            tenantId, m.getAlunoId(), turmaId, disciplinaId, data, aula);
-
-            Frequencia f;
-            if (existente.isPresent()) {
-                f = existente.get();
-            } else {
-                f = new Frequencia();
-                f.setTenantId(tenantId);
-                f.setAlunoId(m.getAlunoId());
-                f.setMatriculaId(m.getId());
-                f.setTurmaId(turmaId);
-                f.setDisciplinaId(disciplinaId);
-                f.setData(data);
-                f.setNumeroAula(aula);
+        List<Frequencia> salvas = new ArrayList<>();
+        for (AlunoDiarioResponse aluno : alunos.values()) {
+            Frequencia f = daAula.computeIfAbsent(aluno.alunoId(),
+                    id -> nova(tenantId, id, turmaId, disciplinaId, data, aula));
+            if (f.getMatriculaId() == null) {
+                f.setMatriculaId(aluno.matriculaId());
             }
-
             f.setStatus(StatusFrequencia.PRESENTE);
-            resultado.add(FrequenciaResponse.from(frequenciaRepository.save(f)));
+            salvas.add(frequenciaRepository.save(f));
         }
-
-        return resultado;
+        return concluir(salvas, disciplinaId);
     }
 
     @Transactional
     public FrequenciaResponse atualizar(UUID id, FrequenciaRequest request) {
-        UUID tenantId = requiredTenant();
-        Frequencia f = frequenciaRepository.findById(id)
-                .filter(x -> tenantId.equals(x.getTenantId()) && !Boolean.TRUE.equals(x.getDeleted()))
-                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Frequência não encontrada"));
+        Frequencia f = frequenciaDoTenant(requiredTenant(), id);
 
         if (request.status() != null) {
             f.setStatus(request.status());
@@ -245,26 +175,77 @@ public class FrequenciaService {
         }
 
         f.setObs(request.obs());
-        return FrequenciaResponse.from(frequenciaRepository.save(f));
+        return concluir(List.of(frequenciaRepository.save(f)), f.getDisciplinaId()).get(0);
     }
 
     @Transactional
     public void delete(UUID id) {
-        UUID tenantId = requiredTenant();
-        Frequencia f = frequenciaRepository.findById(id)
-                .filter(x -> tenantId.equals(x.getTenantId()) && !Boolean.TRUE.equals(x.getDeleted()))
-                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Frequência não encontrada"));
+        Frequencia f = frequenciaDoTenant(requiredTenant(), id);
         f.setDeleted(true);
-        frequenciaRepository.save(f);
+        concluir(List.of(frequenciaRepository.save(f)), f.getDisciplinaId());
     }
 
-    private void validateMatriculaAtiva(UUID tenantId, UUID matriculaId) {
-        matriculaRepository.findById(matriculaId)
-                .filter(m -> tenantId.equals(m.getTenantId())
-                        && !Boolean.TRUE.equals(m.getDeleted())
-                        && "ativa".equalsIgnoreCase(m.getStatus()))
-                .orElseThrow(() -> new ResponseStatusException(HttpStatus.BAD_REQUEST,
-                        "Matrícula não encontrada ou não está ativa"));
+    // ------------------------------------------------------------------
+
+    /** Toda mudanca de chamada muda o percentual de frequencia do boletim. */
+    private List<FrequenciaResponse> concluir(List<Frequencia> salvas, UUID disciplinaId) {
+        mediaService.recalcular(salvas.stream().map(Frequencia::getMatriculaId).toList(), disciplinaId);
+        return salvas.stream().map(FrequenciaResponse::from).toList();
+    }
+
+    private Map<UUID, Frequencia> chamadaDaAula(UUID tenantId, UUID turmaId, UUID disciplinaId,
+                                                LocalDate data, int numeroAula) {
+        Map<UUID, Frequencia> porAluno = new HashMap<>();
+        frequenciaRepository.findByTenantIdAndTurmaIdAndDisciplinaIdAndDataAndDeletedFalse(
+                        tenantId, turmaId, disciplinaId, data).stream()
+                .filter(f -> f.getNumeroAula() == null || f.getNumeroAula() == numeroAula)
+                .forEach(f -> porAluno.put(f.getAlunoId(), f));
+        return porAluno;
+    }
+
+    private static Frequencia nova(UUID tenantId, UUID alunoId, UUID turmaId, UUID disciplinaId,
+                                   LocalDate data, int numeroAula) {
+        Frequencia f = new Frequencia();
+        f.setTenantId(tenantId);
+        f.setAlunoId(alunoId);
+        f.setTurmaId(turmaId);
+        f.setDisciplinaId(disciplinaId);
+        f.setData(data);
+        f.setNumeroAula(numeroAula);
+        return f;
+    }
+
+    /**
+     * Turma e disciplina desta escola e data dentro do periodo letivo da turma.
+     * O "todos presentes" pulava as tres checagens.
+     */
+    private void exigirAulaValida(UUID tenantId, UUID turmaId, UUID disciplinaId, LocalDate data) {
+        Turma turma = turmaRepository.findById(turmaId)
+                .filter(t -> tenantId.equals(t.getTenantId()) && !Boolean.TRUE.equals(t.getDeleted()))
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Turma não encontrada"));
+        TenantReferencia.exigir(disciplinaRepository, disciplinaId, "Disciplina não encontrada nesta escola.");
+        if (turma.getDataInicio() != null && data.isBefore(turma.getDataInicio())) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Data anterior ao início da turma");
+        }
+        if (turma.getDataFim() != null && data.isAfter(turma.getDataFim())) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Data posterior ao fim da turma");
+        }
+    }
+
+    /** So' entra na chamada quem tem matricula ativa na turma — o que tambem barra aluno de outra escola. */
+    private static UUID matriculaDe(Map<UUID, AlunoDiarioResponse> alunos, UUID alunoId) {
+        AlunoDiarioResponse aluno = alunos.get(alunoId);
+        if (aluno == null) {
+            throw new ResponseStatusException(HttpStatus.UNPROCESSABLE_ENTITY,
+                    "A lista tem aluno sem matrícula ativa nesta turma. Recarregue a chamada e tente de novo.");
+        }
+        return aluno.matriculaId();
+    }
+
+    private Frequencia frequenciaDoTenant(UUID tenantId, UUID id) {
+        return frequenciaRepository.findById(id)
+                .filter(x -> tenantId.equals(x.getTenantId()) && !Boolean.TRUE.equals(x.getDeleted()))
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Frequência não encontrada"));
     }
 
     private UUID requiredTenant() {

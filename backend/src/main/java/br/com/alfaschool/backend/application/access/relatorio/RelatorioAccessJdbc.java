@@ -1,5 +1,6 @@
 package br.com.alfaschool.backend.application.access.relatorio;
 
+import br.com.alfaschool.backend.shared.LinhasJdbc;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Component;
 
@@ -33,6 +34,8 @@ import java.util.UUID;
 @Component
 public class RelatorioAccessJdbc {
 
+    private static final java.time.ZoneId FUSO = java.time.ZoneId.of("America/Sao_Paulo");
+
     private final JdbcTemplate jdbc;
 
     public RelatorioAccessJdbc(JdbcTemplate jdbc) {
@@ -41,6 +44,15 @@ public class RelatorioAccessJdbc {
 
     /** Filtros comuns; os nao aplicaveis a um relatorio chegam nulos. */
     public record Filtros(LocalDate inicio, LocalDate fim, UUID turmaId, UUID alunoId, UUID portariaId) {
+
+        /** O dia e' o da escola; as colunas de horario estao em UTC. */
+        java.sql.Timestamp desde() {
+            return java.sql.Timestamp.from(inicio.atStartOfDay(FUSO).toInstant());
+        }
+
+        java.sql.Timestamp ate() {
+            return java.sql.Timestamp.from(fim.plusDays(1).atStartOfDay(FUSO).toInstant());
+        }
     }
 
     // =================================================================
@@ -66,14 +78,14 @@ public class RelatorioAccessJdbc {
                   LEFT JOIN dispositivos d  ON d.id = e.dispositivo_id AND d.deleted = FALSE
                  WHERE e.tenant_id = ?
                    AND e.titular_tipo = 'ALUNO'
-                   AND DATE(e.data_hora) BETWEEN ? AND ?
+                   AND e.data_hora >= ? AND e.data_hora < ?
                 """);
-        List<Object> args = new ArrayList<>(List.of(tenantId.toString(), f.inicio(), f.fim()));
+        List<Object> args = new ArrayList<>(List.of(tenantId.toString(), f.desde(), f.ate()));
         if (f.alunoId() != null) { sql.append(" AND e.titular_id = ? "); args.add(f.alunoId().toString()); }
         if (f.turmaId() != null) { sql.append(" AND m.turma_id = ? "); args.add(f.turmaId().toString()); }
         if (f.portariaId() != null) { sql.append(" AND e.portaria_id = ? "); args.add(f.portariaId().toString()); }
         sql.append(" ORDER BY e.data_hora DESC LIMIT 5000");
-        return jdbc.queryForList(sql.toString(), args.toArray());
+        return LinhasJdbc.comInstantes(jdbc.queryForList(sql.toString(), args.toArray()));
     }
 
     // =================================================================
@@ -83,10 +95,12 @@ public class RelatorioAccessJdbc {
         StringBuilder sql = new StringBuilder("""
                 SELECT al.nome                                  AS alunoNome,
                        t.nome                                   AS turmaNome,
-                       COUNT(*)                                 AS diasApurados,
-                       COALESCE(SUM(pr.minutos_permanencia), 0) AS minutosRealizados,
-                       COALESCE(SUM(pr.minutos_previstos), 0)   AS minutosContratados,
-                       COALESCE(SUM(pr.minutos_excedente), 0)   AS excedenteMinutos,
+                       -- Regra 6: dia inconsistente nao entra em total nenhum;
+                       -- aparece contado a parte, na ultima coluna.
+                       SUM(pr.status <> 'INCONSISTENTE')        AS diasApurados,
+                       COALESCE(SUM(CASE WHEN pr.status <> 'INCONSISTENTE' THEN pr.minutos_permanencia END), 0) AS minutosRealizados,
+                       COALESCE(SUM(CASE WHEN pr.status <> 'INCONSISTENTE' THEN pr.minutos_previstos END), 0)   AS minutosContratados,
+                       COALESCE(SUM(CASE WHEN pr.status <> 'INCONSISTENTE' THEN pr.minutos_excedente END), 0)   AS excedenteMinutos,
                        SUM(pr.status = 'INCONSISTENTE')         AS diasInconsistentes
                   FROM acc_presencas pr
                   JOIN alunos al         ON al.id = pr.aluno_id AND al.deleted = FALSE
@@ -100,7 +114,7 @@ public class RelatorioAccessJdbc {
         if (f.alunoId() != null) { sql.append(" AND pr.aluno_id = ? "); args.add(f.alunoId().toString()); }
         if (f.turmaId() != null) { sql.append(" AND m.turma_id = ? "); args.add(f.turmaId().toString()); }
         sql.append(" GROUP BY al.id, al.nome, t.nome ORDER BY al.nome");
-        return jdbc.queryForList(sql.toString(), args.toArray());
+        return LinhasJdbc.comInstantes(jdbc.queryForList(sql.toString(), args.toArray()));
     }
 
     // =================================================================
@@ -131,7 +145,7 @@ public class RelatorioAccessJdbc {
         if (f.alunoId() != null) { sql.append(" AND pr.aluno_id = ? "); args.add(f.alunoId().toString()); }
         if (f.turmaId() != null) { sql.append(" AND m.turma_id = ? "); args.add(f.turmaId().toString()); }
         sql.append(" ORDER BY pr.data DESC, al.nome LIMIT 5000");
-        return jdbc.queryForList(sql.toString(), args.toArray());
+        return LinhasJdbc.comInstantes(jdbc.queryForList(sql.toString(), args.toArray()));
     }
 
     // =================================================================
@@ -141,7 +155,7 @@ public class RelatorioAccessJdbc {
         StringBuilder sql = new StringBuilder("""
                 SELECT r.entregue_em          AS dataHora,
                        al.nome                AS alunoNome,
-                       COALESCE(pa.nome, r.observacao) AS pessoaNome,
+                       COALESCE(pa.nome, r.retirado_por_nome) AS pessoaNome,
                        pa.parentesco          AS parentesco,
                        p.nome                 AS portariaNome,
                        CASE
@@ -156,14 +170,14 @@ public class RelatorioAccessJdbc {
                  WHERE r.tenant_id = ?
                    AND r.deleted = FALSE
                    AND r.entregue_em IS NOT NULL
-                   AND DATE(r.entregue_em) BETWEEN ? AND ?
+                   AND r.entregue_em >= ? AND r.entregue_em < ?
                 """);
-        List<Object> args = new ArrayList<>(List.of(tenantId.toString(), f.inicio(), f.fim()));
+        List<Object> args = new ArrayList<>(List.of(tenantId.toString(), f.desde(), f.ate()));
         if (f.alunoId() != null) { sql.append(" AND r.aluno_id = ? "); args.add(f.alunoId().toString()); }
         if (f.turmaId() != null) { sql.append(" AND r.turma_id = ? "); args.add(f.turmaId().toString()); }
         if (f.portariaId() != null) { sql.append(" AND r.portaria_id = ? "); args.add(f.portariaId().toString()); }
         sql.append(" ORDER BY r.entregue_em DESC LIMIT 5000");
-        return jdbc.queryForList(sql.toString(), args.toArray());
+        return LinhasJdbc.comInstantes(jdbc.queryForList(sql.toString(), args.toArray()));
     }
 
     // =================================================================
@@ -171,7 +185,7 @@ public class RelatorioAccessJdbc {
     // =================================================================
     public List<Map<String, Object>> tempoEspera(UUID tenantId, Filtros f) {
         StringBuilder sql = new StringBuilder("""
-                SELECT DATE(r.solicitado_em)  AS data,
+                SELECT DATE(DATE_SUB(r.solicitado_em, INTERVAL 3 HOUR)) AS data,
                        al.nome                AS alunoNome,
                        r.solicitado_em        AS chamadoEm,
                        r.entregue_em          AS entregueEm,
@@ -183,13 +197,13 @@ public class RelatorioAccessJdbc {
                  WHERE r.tenant_id = ?
                    AND r.deleted = FALSE
                    AND r.entregue_em IS NOT NULL
-                   AND DATE(r.solicitado_em) BETWEEN ? AND ?
+                   AND r.solicitado_em >= ? AND r.solicitado_em < ?
                 """);
-        List<Object> args = new ArrayList<>(List.of(tenantId.toString(), f.inicio(), f.fim()));
+        List<Object> args = new ArrayList<>(List.of(tenantId.toString(), f.desde(), f.ate()));
         if (f.turmaId() != null) { sql.append(" AND r.turma_id = ? "); args.add(f.turmaId().toString()); }
         if (f.portariaId() != null) { sql.append(" AND r.portaria_id = ? "); args.add(f.portariaId().toString()); }
         sql.append(" ORDER BY esperaMinutos DESC, r.solicitado_em DESC LIMIT 5000");
-        return jdbc.queryForList(sql.toString(), args.toArray());
+        return LinhasJdbc.comInstantes(jdbc.queryForList(sql.toString(), args.toArray()));
     }
 
     // =================================================================
@@ -212,12 +226,12 @@ public class RelatorioAccessJdbc {
                   LEFT JOIN dispositivos d  ON d.id = e.dispositivo_id AND d.deleted = FALSE
                  WHERE e.tenant_id = ?
                    AND e.resultado <> 'PERMITIDO'
-                   AND DATE(e.data_hora) BETWEEN ? AND ?
+                   AND e.data_hora >= ? AND e.data_hora < ?
                 """);
-        List<Object> args = new ArrayList<>(List.of(tenantId.toString(), f.inicio(), f.fim()));
+        List<Object> args = new ArrayList<>(List.of(tenantId.toString(), f.desde(), f.ate()));
         if (f.portariaId() != null) { sql.append(" AND e.portaria_id = ? "); args.add(f.portariaId().toString()); }
         sql.append(" ORDER BY e.data_hora DESC LIMIT 5000");
-        return jdbc.queryForList(sql.toString(), args.toArray());
+        return LinhasJdbc.comInstantes(jdbc.queryForList(sql.toString(), args.toArray()));
     }
 
     // =================================================================
@@ -237,12 +251,12 @@ public class RelatorioAccessJdbc {
                   LEFT JOIN matriculas m ON m.aluno_id = al.id AND m.deleted = FALSE AND m.status = 'ativa'
                  WHERE o.tenant_id = ?
                    AND o.deleted = FALSE
-                   AND DATE(COALESCE(o.ocorrido_em, o.created_at)) BETWEEN ? AND ?
+                   AND COALESCE(o.ocorrido_em, o.created_at) >= ? AND COALESCE(o.ocorrido_em, o.created_at) < ?
                 """);
-        List<Object> args = new ArrayList<>(List.of(tenantId.toString(), f.inicio(), f.fim()));
+        List<Object> args = new ArrayList<>(List.of(tenantId.toString(), f.desde(), f.ate()));
         if (f.alunoId() != null) { sql.append(" AND o.aluno_id = ? "); args.add(f.alunoId().toString()); }
         if (f.turmaId() != null) { sql.append(" AND m.turma_id = ? "); args.add(f.turmaId().toString()); }
         sql.append(" ORDER BY dataHora DESC LIMIT 5000");
-        return jdbc.queryForList(sql.toString(), args.toArray());
+        return LinhasJdbc.comInstantes(jdbc.queryForList(sql.toString(), args.toArray()));
     }
 }

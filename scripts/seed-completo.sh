@@ -16,7 +16,8 @@
 #
 # Uso:   API=http://localhost:8085 ./scripts/seed-completo.sh
 # Requer: seed base (seed-mundo-do-saber.sql) e ACCESS_SIMULADOR=true.
-# Rode UMA VEZ (o cadastro nao deduplica).
+# Roda uma vez: com alunos ja' cadastrados ele para, porque o cadastro nao
+# deduplica. FORCAR=1 acrescenta mesmo assim.
 # =====================================================================
 set -uo pipefail
 API="${API:-http://localhost:8085}"
@@ -36,33 +37,56 @@ tok=$(curl -s -X POST "$B/auth/login" -H 'Content-Type: application/json' \
       -d '{"email":"diretor@mundodosaber.com","password":"100%Alfa@"}' | sed -nE 's/.*"accessToken":"([^"]+)".*/\1/p')
 [ -n "$tok" ] || { echo "!! login do diretor falhou (o seed base foi carregado?)"; exit 1; }
 AUTH="Authorization: Bearer $tok"
-post(){ curl -s -H "$AUTH" -H 'Content-Type: application/json' -X POST "$B$1" -d "$2"; }
+# Recusa da API vai para a tela. Calada, ela fez este seed passar meses
+# criando zero aluno (o CPF sorteado era invalido) e culpando outra linha.
+post(){
+  local r; r=$(curl -s -w '\n%{http_code}' -H "$AUTH" -H 'Content-Type: application/json' -X POST "$B$1" -d "$2")
+  local c="${r##*$'\n'}"
+  case "$c" in 2*) ;; *) echo "  !! POST $1 -> $c $(echo "$r" | sed -nE 's/.*"message":"([^"]*)".*/\1/p')" >&2 ;; esac
+  echo "${r%$'\n'*}"
+}
 get(){ curl -s -H "$AUTH" "$B$1"; }
+# id do primeiro registro com este nome, para nao duplicar numa segunda rodada
+achar(){ curl -s -G -H "$AUTH" "$B$1" --data-urlencode "q=$2" -d size=1 | idof; }
 idof(){ grep -oE '"id":"[^"]+"' | head -1 | cut -d'"' -f4; }
 ok(){ printf "  %-40s %s\n" "$1" "$2"; }
 
-NOMES_M="Miguel Arthur Gael Heitor Theo Davi Bernardo Noah Ravi Anthony Pedro Lucas Enzo Benicio Samuel"
-NOMES_F="Helena Alice Laura Maria Sophia Isabella Manuela Cecilia Eloa Antonella Valentina Heloisa Liz Aurora Maite"
-SOBRE="Silva Souza Oliveira Santos Lima Costa Pereira Almeida Nunes Rocha Gomes Ribeiro Carvalho Araujo Mendes"
+NOMES_M="Miguel Arthur Gael Heitor Théo Davi Bernardo Noah Ravi Anthony Pedro Lucas Enzo Benício Samuel"
+NOMES_F="Helena Alice Laura Maria Sophia Isabella Manuela Cecília Eloá Antonella Valentina Heloísa Liz Aurora Maite"
+SOBRE="Silva Souza Oliveira Santos Lima Costa Pereira Almeida Nunes Rocha Gomes Ribeiro Carvalho Araújo Mendes"
 arr_m=($NOMES_M); arr_f=($NOMES_F); arr_s=($SOBRE)
 # nomes de adultos (responsaveis e pessoas autorizadas)
-ADULTOS="Mariana Fernanda Patricia Juliana Adriana Simone Cristina Vanessa Renata Luciana Roberto Carlos Marcelo Fernando Ricardo Andre Paulo Rogerio Sergio Eduardo"
+ADULTOS="Mariana Fernanda Patrícia Juliana Adriana Simone Cristina Vanessa Renata Luciana Roberto Carlos Marcelo Fernando Ricardo André Paulo Rogério Sérgio Eduardo"
 PARENTES="Avó Avô Tia Tio Madrinha Padrinho Vizinha Motorista"
 arr_ad=($ADULTOS); arr_pt=($PARENTES)
 adulto(){ echo "${arr_ad[$((RANDOM%${#arr_ad[@]}))]} ${arr_s[$((RANDOM%${#arr_s[@]}))]}"; }
 NOME=""; SEXO="M"
 rnd_nome(){ if [ $((RANDOM%2)) -eq 0 ]; then NOME="${arr_m[$((RANDOM%${#arr_m[@]}))]}"; SEXO=M; else NOME="${arr_f[$((RANDOM%${#arr_f[@]}))]}"; SEXO=F; fi; NOME="$NOME ${arr_s[$((RANDOM%${#arr_s[@]}))]}"; }
-cpf(){ printf "%03d.%03d.%03d-%02d" $((RANDOM%999)) $((RANDOM%999)) $((RANDOM%999)) $((RANDOM%99)); }
+# CPF ficticio com digito verificador certo: a API valida.
+cpf(){
+  local d=() i s r
+  for i in 0 1 2 3 4 5 6 7 8; do d+=($((RANDOM%10))); done
+  s=0; for i in 0 1 2 3 4 5 6 7 8; do s=$((s + d[i]*(10-i))); done
+  r=$((s*10%11%10)); d+=($r)
+  s=0; for i in 0 1 2 3 4 5 6 7 8 9; do s=$((s + d[i]*(11-i))); done
+  r=$((s*10%11%10)); d+=($r)
+  printf '%s' "${d[@]}"
+}
+
+JA=$(sql "SELECT COUNT(*) FROM alunos WHERE tenant_id='$TENANT' AND deleted=FALSE")
+if [ "${JA:-0}" -gt 8 ] && [ "${FORCAR:-0}" != "1" ]; then
+  echo ">> ja' ha $JA alunos: nada a fazer. Use FORCAR=1 para acrescentar mais."; exit 0
+fi
 
 echo ">> cursos/disciplinas/professores"
 CURSO=$(get "/cursos?size=1" | idof)
-declare -a PROF DISC
-for n in "Marina Costa|Pedagogia" "Rafael Lima|Matematica" "Juliana Alves|Letras" "Camila Rocha|Artes"; do
-  pid=$(post /professores "{\"nome\":\"${n%%|*}\",\"especialidade\":\"${n##*|}\",\"unitId\":\"$UNIDADE\",\"status\":\"ativo\",\"dataContratacao\":\"2025-02-01\"}" | idof)
+PROF=(); DISC=()
+for n in "Marina Costa|Pedagogia" "Rafael Lima|Matemática" "Juliana Alves|Letras" "Camila Rocha|Artes"; do
+  pid=$(achar /professores "${n%%|*}"); [ -z "$pid" ] && pid=$(post /professores "{\"nome\":\"${n%%|*}\",\"especialidade\":\"${n##*|}\",\"unitId\":\"$UNIDADE\",\"status\":\"ativo\",\"dataContratacao\":\"2025-02-01\"}" | idof)
   [ -n "$pid" ] && PROF+=("$pid")
 done
-for d in "Linguagem" "Matematica" "Natureza e Sociedade" "Artes" "Movimento"; do
-  did=$(post /disciplinas "{\"nome\":\"$d\",\"cursoId\":\"$CURSO\",\"ativa\":true}" | idof)
+for d in "Linguagem" "Matemática" "Natureza e Sociedade" "Artes" "Movimento"; do
+  did=$(achar /disciplinas "$d"); [ -z "$did" ] && did=$(post /disciplinas "{\"nome\":\"$d\",\"cursoId\":\"$CURSO\",\"ativa\":true}" | idof)
   [ -n "$did" ] && DISC+=("$did")
 done
 ok "professores/disciplinas" "${#PROF[@]}/${#DISC[@]}"
@@ -71,7 +95,7 @@ for tu in "$TURMA_A" "$TURMA_B"; do i=0; for di in "${DISC[@]}"; do
 ok "vinculos professor-turma-disciplina" "$(( ${#DISC[@]} * 2 ))"
 
 DUSEQ=$(sql "SELECT COALESCE(MAX(device_user_id),101)+1 FROM acc_faces WHERE tenant_id='$TENANT'"); DUSEQ=${DUSEQ:-200}
-declare -a AL_A AL_B ALL_AL PRESENTES
+AL_A=(); AL_B=(); ALL_AL=(); PRESENTES=()
 FACE_SQL=""; AUTFACE_SQL=""
 criar_turma(){
   local turma="$1" ini="$2" arrname="$3" n=0
@@ -82,24 +106,42 @@ criar_turma(){
     # responsavel + vinculo (a rota /alunos/{id}/responsaveis popula aluno_responsaveis,
     # que e' o que a retirada consulta para achar os filhos do responsavel).
     rid=$(post /responsaveis "{\"nome\":\"$(adulto)\",\"telefone\":\"(27) 9$((10000000+RANDOM%89999999))\",\"email\":\"resp.${al:0:8}@exemplo.com\"}" | idof)
-    [ -n "$rid" ] && post "/alunos/$al/responsaveis" "{\"responsavelId\":\"$rid\",\"parentesco\":\"Mae\",\"autorizadoBuscar\":true,\"principal\":true,\"responsavelFinanceiro\":true}" >/dev/null
+    [ -n "$rid" ] && post "/alunos/$al/responsaveis" "{\"responsavelId\":\"$rid\",\"parentesco\":\"mãe\",\"autorizadoBuscar\":true,\"principal\":true,\"responsavelFinanceiro\":true}" >/dev/null
     # matricula na turma
-    post /matriculas "{\"alunoId\":\"$al\",\"turmaId\":\"$turma\",\"dataMatricula\":\"2026-02-01\"}" >/dev/null
+    mat=$(post /matriculas "{\"alunoId\":\"$al\",\"turmaId\":\"$turma\",\"dataMatricula\":\"2026-02-01\"}" | idof)
     # contrato (gera cobrancas)
     post /financeiro/contratos "{\"alunoId\":\"$al\",\"planoId\":\"$PLANO\",\"dataInicio\":\"2026-02-01\"}" >/dev/null
     # rosto via SQL (consentimento de menor nao cabe em seed automatico)
-    FACE_SQL+="(UUID(),'$TENANT','ALUNO','$al','demo/aluno.jpg',$DUSEQ,'CONSENTIMENTO_RESPONSAVEL',TRUE,NOW(6),'1.0','SECRETARIA','Responsavel',TRUE,NOW(6),NOW(6),FALSE),"
+    FACE_SQL+="(UUID(),'$TENANT','ALUNO','$al','demo/aluno.jpg',$DUSEQ,'Consentimento do responsável legal',TRUE,NOW(6),'1.0','SECRETARIA','Responsavel',TRUE,NOW(6),NOW(6),FALSE),"
     DUSEQ=$((DUSEQ+1))
-    eval "$arrname+=(\"$al\")"; ALL_AL+=("$al")
+    # Turma lotada recusa a matricula (409): sem ela o aluno nao entra no diario,
+    # e um unico nome sem matricula derruba o lote inteiro da chamada.
+    [ -n "$mat" ] && eval "$arrname+=(\"$al\")"
+    ALL_AL+=("$al")
     n=$((n+1))
   done
 }
 echo ">> gerando alunos, responsaveis, matriculas e contratos"
-PLANO=$(post /financeiro/planos '{"nome":"Mensalidade Integral","valor":1200,"periodicidade":"mensal","ativo":true}' | idof)
-PLANO2=$(post /financeiro/planos '{"nome":"Meio Periodo","valor":780,"periodicidade":"mensal","ativo":true}' | idof)
+PLANO=$(sql "SELECT id FROM planos_financeiros WHERE tenant_id='$TENANT' AND nome='Mensalidade Integral' AND deleted=FALSE LIMIT 1")
+[ -n "$PLANO" ] || PLANO=$(post /financeiro/planos '{"nome":"Mensalidade Integral","valor":1200,"periodicidade":"mensal","ativo":true}' | idof)
+TEM2=$(sql "SELECT id FROM planos_financeiros WHERE tenant_id='$TENANT' AND nome IN ('Meio Periodo','Meio Período') AND deleted=FALSE LIMIT 1")
+[ -n "$TEM2" ] || post /financeiro/planos '{"nome":"Meio Período","valor":780,"periodicidade":"mensal","ativo":true}' >/dev/null
 criar_turma "$TURMA_A" "manha" AL_A
 criar_turma "$TURMA_B" "tarde" AL_B
 ok "alunos criados" "${#ALL_AL[@]}"
+[ ${#ALL_AL[@]} -gt 0 ] || { echo "!! nenhum aluno foi criado: veja as recusas acima"; exit 1; }
+
+echo ">> financeiro: da' baixa na maior parte das mensalidades vencidas"
+# O contrato comeca em fevereiro e nasce com os meses decorridos em aberto.
+# Sem as baixas a demonstracao abriria com a escola inteira inadimplente.
+HOJE=$(TZ=America/Sao_Paulo date +%F); npg=0
+while read -r cid venc; do
+  [ -z "$cid" ] && continue
+  [ $((RANDOM%10)) -eq 0 ] && continue
+  code=$(curl -s -o /dev/null -w "%{http_code}" -H "$AUTH" -X PATCH "$B/financeiro/cobrancas/$cid/pagar?dataPagamento=$venc")
+  [ "$code" = "200" ] && npg=$((npg+1))
+done < <(sql "SELECT id, vencimento FROM cobrancas WHERE tenant_id='$TENANT' AND status='pendente' AND vencimento < '$HOJE' AND deleted=FALSE")
+ok "mensalidades pagas" "$npg"
 
 echo ">> gravando biometria (SQL)"
 FACE_SQL="${FACE_SQL%,}"
@@ -107,7 +149,7 @@ sql "INSERT INTO acc_faces (id,tenant_id,titular_tipo,titular_id,foto_key,device
 ok "rostos de aluno gravados" "${#ALL_AL[@]}"
 
 echo ">> pessoas autorizadas + autorizacoes (subconjunto) + rosto p/ chegada"
-declare -a PESSOAS PES_ALU
+PESSOAS=(); PES_ALU=()
 count=0
 # Intercala 2A e 2B para as retiradas (e a atividade das TVs) caírem nas DUAS
 # salas, e nao so' na primeira turma criada.
@@ -123,7 +165,7 @@ for al in "${INTERCAL[@]}"; do
   pa=$(post /access/pessoas-autorizadas "{\"responsavelId\":\"$RESP\",\"nome\":\"$(adulto)\",\"parentesco\":\"${arr_pt[$((RANDOM%${#arr_pt[@]}))]}\",\"telefone\":\"(27) 98888-$((1000+RANDOM%8999))\",\"podeRetirar\":true}" | idof)
   [ -z "$pa" ] && continue
   post /access/autorizacoes "{\"alunoId\":\"$al\",\"pessoaAutorizadaId\":\"$pa\",\"permanente\":true,\"motivo\":\"Retirada habitual\"}" >/dev/null
-  AUTFACE_SQL+="(UUID(),'$TENANT','AUTORIZADA','$pa','demo/pessoa.jpg',$DUSEQ,'CONSENTIMENTO_TITULAR',TRUE,NOW(6),'1.0','SECRETARIA','Titular',TRUE,NOW(6),NOW(6),FALSE),"
+  AUTFACE_SQL+="(UUID(),'$TENANT','AUTORIZADA','$pa','demo/pessoa.jpg',$DUSEQ,'Consentimento do titular',TRUE,NOW(6),'1.0','SECRETARIA','Titular',TRUE,NOW(6),NOW(6),FALSE),"
   # garante que ESTE aluno esteja presente, para poder ter retirada
   curl -s -o /dev/null -H "$AUTH" -H 'Content-Type: application/json' -X POST "$B/access/simulador/entrada-aluno" -d "{\"alunoId\":\"$al\",\"dispositivoId\":\"$DISP_ENTRADA\"}"
   DUSEQ=$((DUSEQ+1)); PESSOAS+=("$pa"); PES_ALU+=("$pa|$al"); count=$((count+1))
@@ -145,7 +187,7 @@ for tu in "$TURMA_A" "$TURMA_B"; do
     for dia in 2026-08-04 2026-08-05 2026-08-06 2026-08-07; do
       post /frequencias/lote "{\"turmaId\":\"$tu\",\"disciplinaId\":\"$di\",\"data\":\"$dia\",\"numeroAula\":1,\"frequencias\":$itens}" >/dev/null
     done
-    aid=$(post /avaliacoes "{\"turmaId\":\"$tu\",\"disciplinaId\":\"$di\",\"nome\":\"Sondagem 1o Bimestre\",\"tipo\":\"PROVA\",\"periodo\":\"1BIMESTRE\",\"dataAvaliacao\":\"2026-08-20\",\"notaMaxima\":10,\"notaMinima\":6,\"peso\":1}" | idof)
+    aid=$(post /avaliacoes "{\"turmaId\":\"$tu\",\"disciplinaId\":\"$di\",\"nome\":\"Sondagem 1º Bimestre\",\"tipo\":\"PROVA\",\"periodo\":\"1BIMESTRE\",\"dataAvaliacao\":\"2026-08-20\",\"notaMaxima\":10,\"notaMinima\":6,\"peso\":1}" | idof)
     for al in "${als[@]}"; do post /notas "{\"alunoId\":\"$al\",\"avaliacaoId\":\"$aid\",\"nota\":$((6+RANDOM%4)).$((RANDOM%10))}" >/dev/null; done
   done
 done
@@ -186,7 +228,7 @@ echo ">> notificacoes (config + templates)"
 post /access/notificacoes/configs '{"canal":"EMAIL","provider":"smtp","remetente":"avisos@mundodosaber.com","limiteDiario":500,"ativo":true}' >/dev/null
 nnt=0
 for ev in ENTRADA_CONFIRMADA SAIDA_CONFIRMADA RETIRADA_SOLICITADA HORARIO_EXCEDIDO; do
-  post /access/notificacoes/templates "{\"evento\":\"$ev\",\"canal\":\"EMAIL\",\"assunto\":\"AlfaSchool — aviso\",\"corpo\":\"Ola {{responsavel}}, evento $ev de {{aluno}} as {{hora}}.\",\"ativo\":true}" >/dev/null && nnt=$((nnt+1))
+  post /access/notificacoes/templates "{\"evento\":\"$ev\",\"canal\":\"EMAIL\",\"assunto\":\"AlfaSchool — aviso\",\"corpo\":\"Olá {{responsavel}}, evento $ev de {{aluno}} às {{hora}}.\",\"ativo\":true}" >/dev/null && nnt=$((nnt+1))
 done
 ok "notificacoes (config+templates)" "$nnt"
 
@@ -195,7 +237,7 @@ ok "notificacoes (config+templates)" "$nnt"
 post /access/permanencia/fechamentos "{\"unitId\":\"$UNIDADE\",\"competencia\":\"2026-08\"}" >/dev/null && ok "fechamento permanencia" "2026-08"
 
 echo ">> restricao judicial"
-post /access/restricoes "{\"alunoId\":\"${ALL_AL[0]}\",\"pessoaAutorizadaId\":\"${PESSOAS[0]}\",\"tipo\":\"JUDICIAL\",\"descricao\":\"Medida protetiva: genitor sem direito de retirada.\",\"numeroProcesso\":\"0012345-67.2026.8.08.0000\",\"orgaoEmissor\":\"Vara da Infancia\",\"vigenciaInicio\":\"2026-08-01\",\"ativo\":true}" >/dev/null
+post /access/restricoes "{\"alunoId\":\"${ALL_AL[0]}\",\"pessoaAutorizadaId\":\"${PESSOAS[0]}\",\"tipo\":\"JUDICIAL\",\"descricao\":\"Medida protetiva: genitor sem direito de retirada.\",\"numeroProcesso\":\"0012345-67.2026.8.08.0000\",\"orgaoEmissor\":\"Vara da Infância\",\"vigenciaInicio\":\"2026-08-01\",\"ativo\":true}" >/dev/null
 ok "restricao" "1"
 
 echo ">> Access ao vivo: entradas (enche paineis e Coordenacao)"
@@ -212,17 +254,15 @@ echo ">> fila de retirada + entregas"
 # (rota manual), que e' o fluxo confiavel para popular a fila na demo. O
 # aluno com restricao judicial (o primeiro) e' recusado de proposito — e' a
 # regra de negocio funcionando.
-f=0; ab=0
+f=0; ab=0; FILA=()
 for par in "${PES_ALU[@]:0:6}"; do
   pa=${par%%|*}; al=${par##*|}
   curl -s -o /dev/null -H "$AUTH" -H 'Content-Type: application/json' -X POST "$B/access/simulador/chegada-responsavel" -d "{\"pessoaAutorizadaId\":\"$pa\",\"dispositivoId\":\"$DISP_ENTRADA\"}"; f=$((f+1))
-  code=$(curl -s -o /dev/null -w "%{http_code}" -H "$AUTH" -H 'Content-Type: application/json' -X POST "$B/access/retiradas/manual" \
-     -d "{\"alunoId\":\"$al\",\"unitId\":\"$UNIDADE\",\"portariaId\":\"$PORTARIA\",\"pessoaAutorizadaId\":\"$pa\",\"motivo\":\"Retirada de rotina\"}")
-  [ "$code" = "201" ] && ab=$((ab+1))
+  rid=$(post /access/retiradas/manual "{\"alunoId\":\"$al\",\"unitId\":\"$UNIDADE\",\"portariaId\":\"$PORTARIA\",\"pessoaAutorizadaId\":\"$pa\",\"motivo\":\"Retirada de rotina\"}" | idof)
+  [ -n "$rid" ] && { ab=$((ab+1)); FILA+=("$rid"); }
 done
 # prepara e marca pronta as duas primeiras da fila
-FILA=$(get "/access/retiradas/fila?page=0&size=5" | grep -oE '"id":"[^"]+"' | cut -d'"' -f4)
-i=0; for rid in $FILA; do [ $i -ge 2 ] && break
+i=0; for rid in ${FILA[@]+"${FILA[@]}"}; do [ $i -ge 2 ] && break
   post "/access/retiradas/$rid/preparar" '{}' >/dev/null
   post "/access/retiradas/$rid/pronto" '{}' >/dev/null
   i=$((i+1)); done
@@ -230,11 +270,11 @@ ok "chegadas na portaria" "$f"; ok "retiradas abertas" "$ab"
 
 echo ">> ocorrencias"
 # via endpoint direto (o simulador so' gera ocorrencia em alguns fluxos)
-post /access/ocorrencias "{\"tipo\":\"HORARIO_EXCEDIDO\",\"gravidade\":\"MEDIA\",\"alunoId\":\"${PRESENTES[0]}\",\"descricao\":\"Aluno permaneceu alem da jornada contratada.\"}" >/dev/null
-post /access/ocorrencias "{\"tipo\":\"TENTATIVA_NAO_AUTORIZADA\",\"gravidade\":\"ALTA\",\"descricao\":\"Pessoa sem autorizacao tentou retirar um aluno.\"}" >/dev/null
+post /access/ocorrencias "{\"tipo\":\"HORARIO_EXCEDIDO\",\"gravidade\":\"MEDIA\",\"alunoId\":\"${PRESENTES[0]}\",\"descricao\":\"Aluno permaneceu além da jornada contratada.\"}" >/dev/null
+post /access/ocorrencias "{\"tipo\":\"TENTATIVA_NAO_AUTORIZADA\",\"gravidade\":\"ALTA\",\"descricao\":\"Pessoa sem autorização tentou retirar um aluno.\"}" >/dev/null
 post /access/ocorrencias "{\"tipo\":\"EQUIPAMENTO_OFFLINE\",\"gravidade\":\"BAIXA\",\"descricao\":\"Leitor da portaria ficou offline por 3 minutos.\"}" >/dev/null
 # evento de acesso negado no historico da portaria
-curl -s -o /dev/null -H "$AUTH" -H 'Content-Type: application/json' -X POST "$B/access/simulador/acesso-negado" -d "{\"deviceUserId\":999,\"dispositivoId\":\"$DISP_ENTRADA\",\"motivo\":\"Fora do horario autorizado\"}"
+curl -s -o /dev/null -H "$AUTH" -H 'Content-Type: application/json' -X POST "$B/access/simulador/acesso-negado" -d "{\"deviceUserId\":999,\"dispositivoId\":\"$DISP_ENTRADA\",\"motivo\":\"Fora do horário autorizado\"}"
 curl -s -o /dev/null -H "$AUTH" -H 'Content-Type: application/json' -X POST "$B/access/simulador/pessoa-desconhecida" -d "{\"dispositivoId\":\"$DISP_ENTRADA\"}"
 ok "ocorrencias" "2"
 

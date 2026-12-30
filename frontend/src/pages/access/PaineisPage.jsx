@@ -1,5 +1,5 @@
 import { useState, useEffect, useCallback } from "react";
-import { accessApi, carregarAuxiliar, comoLista, comoTotal, qs } from "../../services/accessCadastrosApi";
+import { accessApi, carregarEstrutura, comoLista, comoTotal, qs } from "../../services/accessCadastrosApi";
 import { Modal } from "../../components/Modal";
 import { Pagination } from "../../components/Pagination";
 import { Icon } from "../../components/Icon";
@@ -8,24 +8,35 @@ import { Feedback, Aviso } from "../../components/access/Feedback";
 import { ConfirmarModal } from "../../components/access/ConfirmarModal";
 import { TokenUnico } from "../../components/access/TokenUnico";
 import { formatarDataHora } from "../../utils/tempo";
+import { useRefAtual } from "../../hooks/useRefAtual";
+import { usePermissao } from "../../hooks/usePermissao";
 import "../../styles/accessCadastros.css";
 
 const PAGE_SIZE = 20;
 
 const TIPOS_PAINEL = [
-  { valor: "SALA", label: "Painel de sala", ajuda: "mostra a chamada da sala para a TV da porta" },
-  { valor: "PORTARIA", label: "Painel de portaria", ajuda: "mostra a fila de retirada na entrada" },
+  { valor: "SALA", label: "Sala", ajuda: "chama só os alunos das salas ou turmas escolhidas" },
+  { valor: "PORTARIA", label: "Portaria", ajuda: "mostra as retiradas abertas nas portarias escolhidas" },
+  { valor: "UNIDADE", label: "Unidade", ajuda: "mostra a fila da unidade inteira" },
+  { valor: "COORDENACAO", label: "Coordenação", ajuda: "mostra a fila da unidade inteira" },
 ];
 
 const FORM_VAZIO = {
   nome: "",
+  slug: "",
   tipo: "SALA",
   unitId: "",
-  salaId: "",
-  portariaId: "",
-  segundosAtualizacao: "15",
+  fontes: [], // ["SALA:id", "TURMA:id", "PORTARIA:id"]
+  exibeFoto: true,
+  retencaoSeg: "20",
   ativo: true,
 };
+
+const slugDe = (nome) =>
+  nome.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 60);
+
+/** Painel de unidade e de coordenação não escolhe fonte: é a unidade toda. */
+const escopoLivre = (tipo) => tipo === "SALA" || tipo === "PORTARIA";
 
 /**
  * A URL que vai para a TV é pelo SLUG, não pelo id: o painel público é
@@ -33,16 +44,16 @@ const FORM_VAZIO = {
  * copiado apontava para o id e não abria nada.
  */
 function urlDoPainel(item) {
-  if (item.url) return item.url;
   const base = typeof window !== "undefined" ? window.location.origin : "";
-  return `${base}/painel/${item.slug || item.id}`;
+  return `${base}/painel/${item.slug}`;
 }
 
 export function PaineisPage() {
+  const { pode } = usePermissao();
+  const gere = pode("ACESSO_ESTRUTURA_GERIR");
   const [itens, setItens] = useState([]);
   const [unidades, setUnidades] = useState([]);
-  const [salas, setSalas] = useState([]);
-  const [portarias, setPortarias] = useState([]);
+  const [estrutura, setEstrutura] = useState({ turmas: [], salas: [], portarias: [] });
   const [total, setTotal] = useState(0);
   const [pagina, setPagina] = useState(0);
   const [carregando, setCarregando] = useState(true);
@@ -89,17 +100,30 @@ export function PaineisPage() {
     },
     [busca]
   );
+  const carregarAtual = useRefAtual(carregar);
 
   useEffect(() => {
     carregar(0);
-    carregarAuxiliar("/unidades?size=200").then(setUnidades);
-    carregarAuxiliar("/access/salas?size=300").then(setSalas);
-    carregarAuxiliar("/access/portarias?size=200").then(setPortarias);
+    carregarEstrutura((mensagem) => setFeedback({ tipo: "erro", mensagem })).then((e) => {
+      setUnidades(e.unidades);
+      setEstrutura(e);
+    });
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  const nomeSala = (id) => salas.find((s) => s.id === id)?.nome || "—";
-  const nomePortaria = (id) => portarias.find((p) => p.id === id)?.nome || "—";
+  const LISTA_DO_ESCOPO = { TURMA: estrutura.turmas, SALA: estrutura.salas, PORTARIA: estrutura.portarias };
+  const nomeDaFonte = (f) =>
+    f.escopo === "UNIDADE" ? "Unidade inteira" : LISTA_DO_ESCOPO[f.escopo]?.find((x) => x.id === f.referenciaId)?.nome || "Removida do cadastro";
+  const localDo = (item) => {
+    const nomes = (item.fontes || []).map(nomeDaFonte);
+    if (nomes.length === 0) return item.tipo === "COORDENACAO" ? "Unidade inteira" : "Nada escolhido: a TV fica vazia";
+    return nomes.join(", ");
+  };
+  const opcoesDeFonte = form.tipo === "PORTARIA" ? ["PORTARIA"] : ["SALA", "TURMA"];
+  const alternarFonte = (chave) => {
+    setForm((p) => ({ ...p, fontes: p.fontes.includes(chave) ? p.fontes.filter((x) => x !== chave) : [...p.fontes, chave] }));
+    if (erros.fontes) setErros((p) => ({ ...p, fontes: "" }));
+  };
 
   const abrirNovo = () => {
     setEditando(null);
@@ -115,9 +139,10 @@ export function PaineisPage() {
       nome: item.nome || "",
       tipo: item.tipo || "SALA",
       unitId: item.unitId || "",
-      salaId: item.salaId || "",
-      portariaId: item.portariaId || "",
-      segundosAtualizacao: String(item.segundosAtualizacao ?? 15),
+      slug: item.slug || "",
+      fontes: (item.fontes || []).filter((f) => f.referenciaId).map((f) => `${f.escopo}:${f.referenciaId}`),
+      exibeFoto: item.exibeFoto !== false,
+      retencaoSeg: String(item.retencaoSeg ?? 20),
       ativo: item.ativo !== false,
     });
     setErros({});
@@ -125,14 +150,19 @@ export function PaineisPage() {
     setModalAberto(true);
   };
 
+  const slugFinal = form.slug || slugDe(form.nome);
+  // Trocar o tipo não pode levar junto uma fonte do tipo anterior.
+  const fontesDoTipo = form.fontes.filter((f) => opcoesDeFonte.includes(f.split(":")[0]));
+
   const validar = () => {
     const e = {};
     if (!form.nome.trim()) e.nome = "Dê um nome ao painel.";
     if (!form.unitId) e.unitId = "Selecione a unidade.";
-    if (form.tipo === "SALA" && !form.salaId) e.salaId = "Painel de sala precisa de uma sala.";
-    if (form.tipo === "PORTARIA" && !form.portariaId) e.portariaId = "Painel de portaria precisa de uma portaria.";
-    const seg = Number(form.segundosAtualizacao);
-    if (!seg || seg < 5 || seg > 300) e.segundosAtualizacao = "Use um intervalo entre 5 e 300 segundos.";
+    if (!/^[a-z0-9][a-z0-9-]{1,59}$/.test(slugFinal)) e.slug = "Use de 2 a 60 letras minúsculas, números e hífen.";
+    if (escopoLivre(form.tipo) && fontesDoTipo.length === 0)
+      e.fontes = form.tipo === "PORTARIA" ? "Escolha ao menos uma portaria." : "Escolha ao menos uma sala ou turma.";
+    const seg = Number(form.retencaoSeg);
+    if (form.retencaoSeg === "" || seg < 0 || seg > 600) e.retencaoSeg = "Use de 0 a 600 segundos.";
     setErros(e);
     return Object.keys(e).length === 0;
   };
@@ -145,9 +175,15 @@ export function PaineisPage() {
       nome: form.nome.trim(),
       tipo: form.tipo,
       unitId: form.unitId,
-      salaId: form.tipo === "SALA" ? form.salaId : null,
-      portariaId: form.tipo === "PORTARIA" ? form.portariaId : null,
-      segundosAtualizacao: Number(form.segundosAtualizacao),
+      slug: slugFinal,
+      exibeFoto: form.exibeFoto,
+      retencaoSeg: Number(form.retencaoSeg),
+      fontes: escopoLivre(form.tipo)
+        ? fontesDoTipo.map((f) => {
+            const [escopo, referenciaId] = f.split(":");
+            return { escopo, referenciaId };
+          })
+        : [{ escopo: "UNIDADE", referenciaId: null }],
       ativo: form.ativo,
     };
     const r = editando
@@ -252,9 +288,11 @@ export function PaineisPage() {
           <h1 className="page-title">Painéis e TVs</h1>
           <p className="page-subtitle">Telas que exibem a chamada e a fila de retirada</p>
         </div>
-        <button className="btn btn-brand" onClick={abrirNovo}>
-          <Icon name="Plus" size={14} /> Novo Painel
-        </button>
+        {gere && (
+          <button className="btn btn-brand" onClick={abrirNovo}>
+            <Icon name="Plus" size={14} /> Novo Painel
+          </button>
+        )}
       </div>
 
       <Aviso tipo="info">
@@ -283,7 +321,7 @@ export function PaineisPage() {
               className="btn btn-secondary"
               onClick={() => {
                 setBusca("");
-                setTimeout(() => carregar(0), 0);
+                setTimeout(() => carregarAtual.current(0), 0);
               }}
             >
               Limpar
@@ -300,14 +338,13 @@ export function PaineisPage() {
               <th>Tipo</th>
               <th>Local</th>
               <th>URL do painel</th>
-              <th>TVs</th>
               <th>Situação</th>
               <th>Ações</th>
             </tr>
           </thead>
           <tbody>
             <LinhasEstado
-              colSpan={7}
+              colSpan={6}
               carregando={carregando}
               erro={erro}
               vazio={itens.length === 0}
@@ -322,7 +359,7 @@ export function PaineisPage() {
                 <tr key={item.id}>
                   <td>
                     <strong>{item.nome}</strong>
-                    <div className="ac-meta">atualiza a cada {item.segundosAtualizacao ?? 15}s</div>
+                    <div className="ac-meta">cartão some {item.retencaoSeg}s depois da entrega</div>
                   </td>
                   <td>
                     <span className="badge badge-info">
@@ -330,9 +367,7 @@ export function PaineisPage() {
                     </span>
                   </td>
                   <td className="td-muted">
-                    {item.tipo === "PORTARIA"
-                      ? item.portariaNome || nomePortaria(item.portariaId)
-                      : item.salaNome || nomeSala(item.salaId)}
+                    {localDo(item)}
                   </td>
                   <td>
                     <div className="ac-url-painel">
@@ -342,7 +377,6 @@ export function PaineisPage() {
                       </button>
                     </div>
                   </td>
-                  <td className="td-muted">{item.totalTvs ?? "—"}</td>
                   <td>
                     <span className={`badge ${item.ativo !== false ? "badge-success" : "badge-danger"}`}>
                       {item.ativo !== false ? "Ativo" : "Inativo"}
@@ -353,19 +387,23 @@ export function PaineisPage() {
                       <button className="btn btn-ghost btn-sm" title="TVs autorizadas" onClick={() => abrirTvs(item)}>
                         <Icon name="Cpu" size={13} />
                       </button>
-                      <button className="btn btn-ghost btn-sm" title="Editar" onClick={() => abrirEdicao(item)}>
-                        <Icon name="Edit" size={13} />
-                      </button>
-                      <button
-                        className="btn btn-ghost btn-sm text-danger"
-                        title="Excluir"
-                        onClick={() => {
-                          setErroExcluir("");
-                          setExcluirId(item.id);
-                        }}
-                      >
-                        <Icon name="Trash" size={13} />
-                      </button>
+                      {gere && (
+                        <>
+                          <button className="btn btn-ghost btn-sm" title="Editar" onClick={() => abrirEdicao(item)}>
+                            <Icon name="Edit" size={13} />
+                          </button>
+                          <button
+                            className="btn btn-ghost btn-sm text-danger"
+                            title="Excluir"
+                            onClick={() => {
+                              setErroExcluir("");
+                              setExcluirId(item.id);
+                            }}
+                          >
+                            <Icon name="Trash" size={13} />
+                          </button>
+                        </>
+                      )}
                     </div>
                   </td>
                 </tr>
@@ -434,54 +472,71 @@ export function PaineisPage() {
             </div>
           </div>
 
-          {form.tipo === "SALA" ? (
-            <div className="form-field">
-              <label className="form-label required" htmlFor="paineis-sala-id">Sala</label>
-              <select id="paineis-sala-id"
-                className={`form-select ${erros.salaId ? "error" : ""}`}
-                value={form.salaId}
-                onChange={campo("salaId")}
-              >
-                <option value="">Selecione a sala</option>
-                {salas.map((s) => (
-                  <option key={s.id} value={s.id}>
-                    {s.nome}
-                  </option>
+          <div className="form-field">
+            <label className="form-label required" htmlFor="paineis-slug">Endereço da TV</label>
+            <input
+              id="paineis-slug"
+              className={`form-input ${erros.slug ? "error" : ""}`}
+              maxLength={60}
+              value={form.slug}
+              onChange={campo("slug")}
+              placeholder={slugDe(form.nome) || "sala-12"}
+            />
+            {erros.slug ? (
+              <span className="form-error">{erros.slug}</span>
+            ) : (
+              <span className="form-hint">
+                {editando ? "Mudar o endereço obriga a reabrir a página em cada TV." : `Fica ${window.location.origin}/painel/${slugFinal || "..."}`}
+              </span>
+            )}
+          </div>
+
+          {escopoLivre(form.tipo) && (
+            <fieldset className="form-field" style={{ border: 0, padding: 0, margin: 0, minWidth: 0 }}>
+              <legend className="form-label required">O que aparece nesta TV</legend>
+              <div style={{ maxHeight: 220, overflowY: "auto", border: "1px solid var(--color-border)", borderRadius: "var(--radius-sm)", padding: 10 }}>
+                {opcoesDeFonte.map((escopo) => (
+                  <div key={escopo} className="mb-2">
+                    <div className="ac-meta font-bold">{{ SALA: "Salas", TURMA: "Turmas", PORTARIA: "Portarias" }[escopo]}</div>
+                    {LISTA_DO_ESCOPO[escopo].length === 0 && <p className="ac-meta">Nenhuma cadastrada.</p>}
+                    {LISTA_DO_ESCOPO[escopo].map((x) => {
+                      const chave = `${escopo}:${x.id}`;
+                      return (
+                        <label key={chave} className="form-checkbox">
+                          <input type="checkbox" checked={form.fontes.includes(chave)} onChange={() => alternarFonte(chave)} />
+                          <span>{x.nome}</span>
+                        </label>
+                      );
+                    })}
+                  </div>
                 ))}
-              </select>
-              {erros.salaId && <span className="form-error">{erros.salaId}</span>}
-            </div>
-          ) : (
-            <div className="form-field">
-              <label className="form-label required" htmlFor="paineis-portaria-id">Portaria</label>
-              <select id="paineis-portaria-id"
-                className={`form-select ${erros.portariaId ? "error" : ""}`}
-                value={form.portariaId}
-                onChange={campo("portariaId")}
-              >
-                <option value="">Selecione a portaria</option>
-                {portarias.map((p) => (
-                  <option key={p.id} value={p.id}>
-                    {p.nome}
-                  </option>
-                ))}
-              </select>
-              {erros.portariaId && <span className="form-error">{erros.portariaId}</span>}
-            </div>
+              </div>
+              {erros.fontes && <span className="form-error">{erros.fontes}</span>}
+            </fieldset>
           )}
 
           <div className="form-field">
-            <label className="form-label required" htmlFor="paineis-segundos-atualizacao">Intervalo de atualização (segundos)</label>
-            <input id="paineis-segundos-atualizacao"
-              className={`form-input ${erros.segundosAtualizacao ? "error" : ""}`}
+            <label className="form-label required" htmlFor="paineis-retencao">Tempo na tela depois da entrega (segundos)</label>
+            <input
+              id="paineis-retencao"
+              className={`form-input ${erros.retencaoSeg ? "error" : ""}`}
               type="number"
-              min="5"
-              max="300"
-              value={form.segundosAtualizacao}
-              onChange={campo("segundosAtualizacao")}
+              min="0"
+              max="600"
+              value={form.retencaoSeg}
+              onChange={campo("retencaoSeg")}
             />
-            {erros.segundosAtualizacao && <span className="form-error">{erros.segundosAtualizacao}</span>}
+            {erros.retencaoSeg && <span className="form-error">{erros.retencaoSeg}</span>}
           </div>
+
+          <label className="form-checkbox">
+            <input
+              type="checkbox"
+              checked={form.exibeFoto}
+              onChange={(e) => setForm((p) => ({ ...p, exibeFoto: e.target.checked }))}
+            />
+            <span>Mostrar a foto do aluno e de quem veio buscar</span>
+          </label>
 
           <label className="form-checkbox">
             <input
@@ -515,32 +570,34 @@ export function PaineisPage() {
               </button>
             </div>
 
-            <div className="ac-subcard">
-              <div className="ac-subcard-titulo">
-                <Icon name="Plus" size={14} /> Autorizar uma nova TV
-              </div>
-              <div className="filter-bar">
-                <div className="form-field" style={{ flex: 1 }}>
-                  <input
-                    className={`form-input ${erroNovaTv ? "error" : ""}`}
-                    placeholder="Ex.: TV da porta da Sala 12"
-                    value={novaTv}
-                    onChange={(e) => {
-                      setNovaTv(e.target.value);
-                      if (erroNovaTv) setErroNovaTv("");
-                    }}
-                  />
-                  {erroNovaTv ? (
-                    <span className="form-error">{erroNovaTv}</span>
-                  ) : (
-                    <span className="form-hint">O token aparece uma única vez, logo após gerar.</span>
-                  )}
+            {gere && (
+              <div className="ac-subcard">
+                <div className="ac-subcard-titulo">
+                  <Icon name="Plus" size={14} /> Autorizar uma nova TV
                 </div>
-                <button className="btn btn-brand" onClick={gerarTokenTv} disabled={gerandoTv}>
-                  <Icon name="Key" size={13} /> {gerandoTv ? "Gerando..." : "Gerar token"}
-                </button>
+                <div className="filter-bar">
+                  <div className="form-field" style={{ flex: 1 }}>
+                    <input
+                      className={`form-input ${erroNovaTv ? "error" : ""}`}
+                      placeholder="Ex.: TV da porta da Sala 12"
+                      value={novaTv}
+                      onChange={(e) => {
+                        setNovaTv(e.target.value);
+                        if (erroNovaTv) setErroNovaTv("");
+                      }}
+                    />
+                    {erroNovaTv ? (
+                      <span className="form-error">{erroNovaTv}</span>
+                    ) : (
+                      <span className="form-hint">O token aparece uma única vez, logo após gerar.</span>
+                    )}
+                  </div>
+                  <button className="btn btn-brand" onClick={gerarTokenTv} disabled={gerandoTv}>
+                    <Icon name="Key" size={13} /> {gerandoTv ? "Gerando..." : "Gerar token"}
+                  </button>
+                </div>
               </div>
-            </div>
+            )}
 
             <div className="mt-4">
               {tvs.carregando || tvs.erro || tvs.itens.length === 0 ? (
@@ -554,11 +611,12 @@ export function PaineisPage() {
                   onTentarNovamente={() => abrirTvs(tvs.painel)}
                 />
               ) : (
+                <div className="table-wrapper">
                 <table className="data-table">
                   <thead>
                     <tr>
                       <th>TV</th>
-                      <th>Token gerado em</th>
+                      <th>Token</th>
                       <th>Último acesso</th>
                       <th>Ação</th>
                     </tr>
@@ -569,25 +627,30 @@ export function PaineisPage() {
                         <td>
                           <strong>{tv.nome}</strong>
                         </td>
-                        <td className="td-muted">{formatarDataHora(tv.criadoEm || tv.geradoEm)}</td>
+                        <td className="td-muted">{tv.tokenPrefixo ? `${tv.tokenPrefixo}...` : "—"}</td>
                         <td className="td-muted">
                           {tv.ultimoAcesso ? formatarDataHora(tv.ultimoAcesso) : "nunca acessou"}
                         </td>
                         <td>
-                          <button
-                            className="btn btn-ghost btn-sm text-danger"
-                            onClick={() => {
-                              setErroRevogar("");
-                              setRevogarTv(tv);
-                            }}
-                          >
-                            <Icon name="XCircle" size={13} /> Revogar
-                          </button>
+                          {tv.revogado ? (
+                            <span className="badge badge-secondary">Revogado</span>
+                          ) : gere && (
+                            <button
+                              className="btn btn-ghost btn-sm text-danger"
+                              onClick={() => {
+                                setErroRevogar("");
+                                setRevogarTv(tv);
+                              }}
+                            >
+                              <Icon name="XCircle" size={13} /> Revogar
+                            </button>
+                          )}
                         </td>
                       </tr>
                     ))}
                   </tbody>
                 </table>
+                </div>
               )}
             </div>
           </>

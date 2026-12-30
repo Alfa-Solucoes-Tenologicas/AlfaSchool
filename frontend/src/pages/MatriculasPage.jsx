@@ -1,544 +1,318 @@
-import { useState, useEffect, useCallback } from "react";
+import { useState } from "react";
 import { api } from "../services/api";
+import { useLista, useTextoAtrasado } from "../hooks/useLista";
+import { useConsulta, buscarTudo } from "../hooks/useConsulta";
+import { usePermissao } from "../hooks/usePermissao";
+import { formatarData, hojeIso } from "../utils/tempo";
 import { Modal } from "../components/Modal";
 import { Pagination } from "../components/Pagination";
 import { Icon } from "../components/Icon";
-import { Feedback } from "../components/access/Feedback";
+import { SeletorAluno } from "../components/SeletorAluno";
 import { ConfirmarModal } from "../components/access/ConfirmarModal";
+import { Aviso, Feedback } from "../components/access/Feedback";
+import { LinhasEstado } from "../components/access/EstadoLista";
+import { CampoForm } from "../components/diario/CampoForm";
+import { numeroOuNulo, rotuloTurno } from "../components/diario/vocabulario";
 
-const PAGE_SIZE = 20;
-
-const STATUS_MAP = {
-  ativa:     { label: "Ativa",     badge: "badge-success" },
-  cancelada: { label: "Cancelada", badge: "badge-danger"  },
-  trancada:  { label: "Trancada",  badge: "badge-warning" },
-  concluida: { label: "Concluída", badge: "badge-info"    },
+const STATUS = {
+  ativa: { label: "Ativa", badge: "badge-success" },
+  trancada: { label: "Trancada", badge: "badge-warning" },
+  cancelada: { label: "Cancelada", badge: "badge-danger" },
+  concluida: { label: "Concluída", badge: "badge-info" },
 };
 
-const TIPOS_MATRICULA = ["regular", "transferencia", "rematricula", "especial"];
-const TIPOS_LABELS = { regular: "Regular", transferencia: "Transferência", rematricula: "Rematrícula", especial: "Especial" };
+const TIPOS = { regular: "Regular", transferencia: "Transferência", rematricula: "Rematrícula", especial: "Especial" };
+
+const ACOES = {
+  reativar: { titulo: "Reativar esta matrícula?", botao: "Reativar", feito: "Matrícula reativada.", variante: "btn-brand",
+    texto: "O aluno volta para a chamada e para as notas da turma, se ainda houver vaga." },
+  trancar: { titulo: "Trancar esta matrícula?", botao: "Trancar", feito: "Matrícula trancada.", variante: "btn-brand",
+    texto: "O aluno sai da chamada e das notas até a matrícula ser reativada. O que já foi lançado fica guardado." },
+  concluir: { titulo: "Concluir esta matrícula?", botao: "Concluir", feito: "Matrícula concluída.", variante: "btn-brand",
+    texto: "O vínculo com a turma é encerrado como aprovado. Confira o boletim antes de concluir." },
+  cancelar: { titulo: "Cancelar esta matrícula?", botao: "Cancelar matrícula", feito: "Matrícula cancelada.", variante: "btn-danger",
+    texto: "O aluno deixa de constar na turma e sai da chamada e das notas. A matrícula pode ser reativada depois." },
+};
+
+/** Nova matrícula, edição e transferência de turma no mesmo formulário. */
+function MatriculaModal({ matricula, turmas, cursos, onFechar, onSalva }) {
+  const [aluno, setAluno] = useState(null);
+  const [form, setForm] = useState({
+    turmaId: matricula?.turmaId || "",
+    dataMatricula: matricula?.dataMatricula || hojeIso(),
+    tipo: matricula ? matricula.tipo || "" : "regular",
+    desconto: matricula?.desconto ?? "",
+    obs: matricula?.obs || "",
+  });
+  const [erros, setErros] = useState({});
+  const [erro, setErro] = useState("");
+  const [salvando, setSalvando] = useState(false);
+  const transferindo = !!matricula && form.turmaId !== matricula.turmaId;
+
+  const mudar = (campo) => (e) => {
+    setForm((f) => ({ ...f, [campo]: e.target.value }));
+    setErros((x) => ({ ...x, [campo]: "" }));
+  };
+
+  const salvar = async () => {
+    const desconto = numeroOuNulo(form.desconto);
+    const e = {};
+    if (!matricula && !aluno) e.aluno = "Escolha o aluno.";
+    if (!form.turmaId) e.turmaId = "Selecione a turma.";
+    if (!form.dataMatricula) e.dataMatricula = "Informe a data.";
+    if (desconto !== null && !(desconto >= 0 && desconto <= 100)) e.desconto = "Informe de 0 a 100.";
+    setErros(e);
+    if (Object.keys(e).length > 0) return;
+    setSalvando(true);
+    setErro("");
+    const corpo = {
+      alunoId: matricula?.alunoId ?? aluno.id,
+      turmaId: form.turmaId,
+      dataMatricula: form.dataMatricula,
+      tipo: form.tipo || null,
+      desconto,
+      obs: form.obs.trim() || null,
+      // Campos que esta tela não mostra voltam como vieram: editar não os apaga.
+      ...(matricula && {
+        dataConclusao: matricula.dataConclusao,
+        statusAcademico: matricula.statusAcademico,
+        unitId: matricula.unitId,
+      }),
+    };
+    try {
+      if (matricula) await api.put(`/matriculas/${matricula.id}`, corpo);
+      else await api.post("/matriculas", corpo);
+      onSalva(!matricula ? "Matrícula registrada." : transferindo ? "Aluno transferido de turma." : "Matrícula atualizada.");
+    } catch (falha) {
+      setErro(falha.message);
+      setSalvando(false);
+    }
+  };
+
+  const nomeCurso = (id) => cursos.dados?.find((c) => c.id === id)?.nome;
+  const opcoes = (turmas.dados || []).filter((t) => t.id === form.turmaId || t.id === matricula?.turmaId || (t.ativa !== false && t.status !== "encerrada"));
+
+  return (
+    <Modal isOpen onClose={onFechar} title={matricula ? "Editar matrícula" : "Nova matrícula"}
+      footer={
+        <>
+          <button className="btn btn-secondary" onClick={onFechar} disabled={salvando}>Cancelar</button>
+          <button className="btn btn-brand" onClick={salvar} disabled={salvando}>
+            {salvando ? "Salvando..." : !matricula ? "Matricular" : transferindo ? "Transferir" : "Salvar"}
+          </button>
+        </>
+      }>
+      <div className="form-grid">
+        <Feedback tipo="erro" mensagem={erro || turmas.erro} />
+        {matricula ? (
+          <p style={{ color: "var(--color-text)" }}>
+            <strong>{matricula.alunoNome}</strong> <span className="ac-meta">· matrícula {matricula.numeroMatricula || "—"}</span>
+          </p>
+        ) : (
+          <CampoForm id="matricula-aluno" rotulo="Aluno" obrigatorio erro={erros.aluno}>
+            <SeletorAluno id="matricula-aluno" aluno={aluno}
+              onEscolher={(a) => { setAluno(a); setErros((x) => ({ ...x, aluno: "" })); }} />
+          </CampoForm>
+        )}
+        <CampoForm id="matricula-turma" rotulo="Turma" obrigatorio erro={erros.turmaId}
+          dica={!turmas.carregando && opcoes.length === 0 ? "Nenhuma turma aberta. Cadastre uma em Turmas." : undefined}>
+          <select id="matricula-turma" className={`form-select ${erros.turmaId ? "error" : ""}`} value={form.turmaId} onChange={mudar("turmaId")}>
+            <option value="">{turmas.carregando ? "Carregando..." : "Selecione a turma"}</option>
+            {opcoes.map((t) => (
+              <option key={t.id} value={t.id}>
+                {[`${t.nome} (${t.anoLetivo})`, nomeCurso(t.cursoId), rotuloTurno(t.turno)].filter(Boolean).join(" · ")}
+              </option>
+            ))}
+          </select>
+        </CampoForm>
+        {transferindo && (
+          <Aviso tipo="info" titulo="Transferência de turma">
+            O aluno sai de {matricula.turmaNome || "sua turma atual"} e entra na turma escolhida, se houver vaga.
+            As notas e a frequência dele acompanham a matrícula.
+          </Aviso>
+        )}
+        <div className="form-grid-2">
+          <CampoForm id="matricula-data" rotulo="Data da matrícula" obrigatorio erro={erros.dataMatricula}>
+            <input id="matricula-data" className={`form-input ${erros.dataMatricula ? "error" : ""}`} type="date" value={form.dataMatricula} onChange={mudar("dataMatricula")} />
+          </CampoForm>
+          <CampoForm id="matricula-tipo" rotulo="Tipo">
+            <select id="matricula-tipo" className="form-select" value={form.tipo} onChange={mudar("tipo")}>
+              {!form.tipo && <option value="">Não informado</option>}
+              {Object.entries(TIPOS).map(([v, l]) => <option key={v} value={v}>{l}</option>)}
+            </select>
+          </CampoForm>
+        </div>
+        <CampoForm id="matricula-desconto" rotulo="Desconto (%)" erro={erros.desconto}>
+          <input id="matricula-desconto" className={`form-input ${erros.desconto ? "error" : ""}`} type="number" min="0" max="100" step="0.01"
+            value={form.desconto} onChange={mudar("desconto")} placeholder="Sem desconto" />
+        </CampoForm>
+        <CampoForm id="matricula-obs" rotulo="Observações">
+          <textarea id="matricula-obs" className="form-textarea" rows={3} value={form.obs} onChange={mudar("obs")} />
+        </CampoForm>
+      </div>
+    </Modal>
+  );
+}
 
 export function MatriculasPage() {
-  const [items, setItems] = useState([]);
-  const [total, setTotal] = useState(0);
-  const [page, setPage] = useState(0);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState("");
-  const [filterStatus, setFilterStatus] = useState("");
-  const [filterTurma, setFilterTurma] = useState("");
-  const [filterAno, setFilterAno] = useState("");
-  const [turmas, setTurmas] = useState([]);
-  const [feedback, setFeedback] = useState(null);
-  // Cancelar matricula e' destrutivo e vinha com a mesma caixa neutra do
-  // sistema que "reativar" — o confirm() nativo nao distingue os dois.
-  const [mudandoStatus, setMudandoStatus] = useState(null);
-  const [processandoStatus, setProcessandoStatus] = useState(false);
+  const { pode } = usePermissao();
+  const podeGerir = pode("MATRICULAS_GERIR");
+  // O financeiro consulta matriculas, mas nao le turmas: sem isto a tela pedia
+  // as duas listas, levava 403 calado e mostrava um filtro sempre vazio.
+  const podeVerTurmas = pode("TURMAS_VER");
+  const [busca, setBusca] = useState("");
+  const [status, setStatus] = useState("");
+  const [turmaId, setTurmaId] = useState("");
+  const [anoLetivo, setAnoLetivo] = useState("");
+  const q = useTextoAtrasado(busca);
+  const lista = useLista("/matriculas", { q, status, turmaId, anoLetivo });
+  const turmas = useConsulta(podeVerTurmas ? "/turmas" : null, buscarTudo);
+  const cursos = useConsulta(podeVerTurmas ? "/cursos" : null, buscarTudo);
+  const [formulario, setFormulario] = useState(null);
+  const [acao, setAcao] = useState(null); // {item, nome}
+  const [erroAcao, setErroAcao] = useState("");
+  const [processando, setProcessando] = useState(false);
+  const [aviso, setAviso] = useState(null);
 
-  // New matricula modal (multi-step)
-  const [modalOpen, setModalOpen] = useState(false);
-  const [step, setStep] = useState(1);
-  const [alunoSearch, setAlunoSearch] = useState("");
-  const [alunoResults, setAlunoResults] = useState([]);
-  const [alunoSearching, setAlunoSearching] = useState(false);
-  const [selectedAluno, setSelectedAluno] = useState(null);
-  const [turmaSearch, setTurmaSearch] = useState("");
-  const [selectedTurma, setSelectedTurma] = useState(null);
-  const [matriculaData, setMatriculaData] = useState(new Date().toISOString().split("T")[0]);
-  const [matriculaObs, setMatriculaObs] = useState("");
-  const [matriculaTipo, setMatriculaTipo] = useState("regular");
-  const [matriculaDesconto, setMatriculaDesconto] = useState("");
-  const [saving, setSaving] = useState(false);
+  const anos = [...new Set([new Date().getFullYear(), ...(turmas.dados || []).map((t) => t.anoLetivo)])].sort((a, b) => b - a);
+  const filtrado = busca || status || turmaId || anoLetivo;
 
-  const load = useCallback(async (p = 0) => {
-    setLoading(true);
-    setError("");
+  const aplicar = async () => {
+    setProcessando(true);
+    setErroAcao("");
     try {
-      const params = new URLSearchParams({ page: p, size: PAGE_SIZE });
-      if (filterStatus) params.set("status", filterStatus);
-      if (filterTurma) params.set("turmaId", filterTurma);
-      if (filterAno) params.set("anoLetivo", filterAno);
-      const data = await api.get(`/matriculas?${params}`);
-      setItems(data?.content || data || []);
-      setTotal(data?.totalElements ?? (data?.content ?? data ?? []).length);
-      setPage(p);
-    } catch (err) {
-      setError(err.message);
+      await api.post(`/matriculas/${acao.item.id}/${acao.nome}`);
+      setAviso({ tipo: "sucesso", mensagem: ACOES[acao.nome].feito });
+      setAcao(null);
+      lista.recarregar();
+    } catch (e) {
+      setErroAcao(e.message);
     } finally {
-      setLoading(false);
-    }
-  }, [filterStatus, filterTurma, filterAno]);
-
-  useEffect(() => {
-    load(0);
-    api.get("/turmas?size=200&ativo=true").then((d) => setTurmas(d?.content || d || [])).catch(() => {});
-  }, []);
-
-  const searchAlunos = async (q) => {
-    if (!q.trim()) { setAlunoResults([]); return; }
-    setAlunoSearching(true);
-    try {
-      const data = await api.get(`/alunos?q=${encodeURIComponent(q)}&size=10`);
-      setAlunoResults(data?.content || data || []);
-    } catch {
-      setAlunoResults([]);
-    } finally {
-      setAlunoSearching(false);
+      setProcessando(false);
     }
   };
 
-  const filteredTurmas = turmas.filter((t) =>
-    !turmaSearch || t.nome.toLowerCase().includes(turmaSearch.toLowerCase()) ||
-    (t.cursoNome || "").toLowerCase().includes(turmaSearch.toLowerCase())
+  const botaoAcao = (item, nome, icone, perigo) => (
+    <button className={`btn btn-ghost btn-sm ${perigo ? "text-danger" : ""}`} title={ACOES[nome].botao}
+      aria-label={`${ACOES[nome].botao}: ${item.alunoNome || item.numeroMatricula}`}
+      onClick={() => { setErroAcao(""); setAcao({ item, nome }); }}>
+      <Icon name={icone} size={13} />
+    </button>
   );
-
-  const openNew = () => {
-    setStep(1);
-    setAlunoSearch(""); setAlunoResults([]); setSelectedAluno(null);
-    setTurmaSearch(""); setSelectedTurma(null);
-    setMatriculaData(new Date().toISOString().split("T")[0]);
-    setMatriculaObs("");
-    setMatriculaTipo("regular");
-    setMatriculaDesconto("");
-    setModalOpen(true);
-  };
-
-  const saveMatricula = async () => {
-    if (!selectedAluno || !selectedTurma) return;
-    setSaving(true);
-    try {
-      await api.post("/matriculas", {
-        alunoId: selectedAluno.id,
-        turmaId: selectedTurma.id,
-        dataMatricula: matriculaData,
-        obs: matriculaObs,
-        tipo: matriculaTipo,
-        desconto: matriculaDesconto ? Number(matriculaDesconto) : null,
-      });
-      setModalOpen(false);
-      load(page);
-    } catch (err) {
-      setFeedback({ tipo: "erro", mensagem: err.message });
-    } finally {
-      setSaving(false);
-    }
-  };
-
-  const updateStatus = (item, novoStatus) => setMudandoStatus({ item, novoStatus });
-
-  const aplicarStatus = async () => {
-    const { item, novoStatus } = mudandoStatus;
-    setProcessandoStatus(true);
-    try {
-      const endpointMap = { ativa: "reativar", trancada: "trancar", cancelada: "cancelar", concluida: "concluir" };
-      const endpoint = endpointMap[novoStatus];
-      if (endpoint) {
-        await api.post(`/matriculas/${item.id}/${endpoint}`);
-      } else {
-        await api.patch(`/matriculas/${item.id}/status`, { status: novoStatus });
-      }
-      setMudandoStatus(null);
-      setFeedback({ tipo: "sucesso", mensagem: `Matrícula ${STATUS_MAP[novoStatus]?.label.toLowerCase()}.` });
-      load(page);
-    } catch (err) {
-      setFeedback({ tipo: "erro", mensagem: err.message });
-    } finally {
-      setProcessandoStatus(false);
-    }
-  };
-
-  const totalPages = Math.ceil(total / PAGE_SIZE);
-
-  const currentYear = new Date().getFullYear();
-  const years = Array.from({ length: 5 }, (_, i) => currentYear - 1 + i);
-
-  const statusBadge = (s) => {
-    const info = STATUS_MAP[s?.toLowerCase()] || { label: s || "—", badge: "badge-secondary" };
-    return <span className={`badge ${info.badge}`}>{info.label}</span>;
-  };
 
   return (
     <div className="page">
       <div className="page-header">
         <div>
           <h1 className="page-title">Matrículas</h1>
-          <p className="page-subtitle">Gerenciamento de matrículas dos alunos</p>
+          <p className="page-subtitle">Quem está em cada turma, e em que situação</p>
         </div>
-        <button className="btn btn-brand" onClick={openNew}>
-          <Icon name="Plus" size={14} />
-          Nova Matrícula
-        </button>
+        {podeGerir && (
+          <button className="btn btn-brand" onClick={() => setFormulario({ item: null })}>
+            <Icon name="Plus" size={14} /> Nova matrícula
+          </button>
+        )}
       </div>
 
-      {/* Filters */}
       <div className="card">
         <div className="card-body">
           <div className="filter-bar">
+            <div className="form-field" style={{ flex: 1 }}>
+              <input className="form-input" type="search" aria-label="Buscar matrícula" placeholder="Aluno ou nº da matrícula"
+                value={busca} onChange={(e) => setBusca(e.target.value)} />
+            </div>
             <div className="form-field">
-              <select className="form-select" value={filterStatus} onChange={(e) => setFilterStatus(e.target.value)}>
+              <select className="form-select" aria-label="Status" value={status} onChange={(e) => setStatus(e.target.value)}>
                 <option value="">Todos os status</option>
-                {Object.entries(STATUS_MAP).map(([k, v]) => <option key={k} value={k}>{v.label}</option>)}
+                {Object.entries(STATUS).map(([v, s]) => <option key={v} value={v}>{s.label}</option>)}
               </select>
             </div>
+            {podeVerTurmas && (
             <div className="form-field">
-              <select className="form-select" value={filterTurma} onChange={(e) => setFilterTurma(e.target.value)}>
+              <select className="form-select" aria-label="Turma" value={turmaId} onChange={(e) => setTurmaId(e.target.value)}>
                 <option value="">Todas as turmas</option>
-                {turmas.map((t) => <option key={t.id} value={t.id}>{t.nome}</option>)}
+                {(turmas.dados || []).map((t) => <option key={t.id} value={t.id}>{t.nome} ({t.anoLetivo})</option>)}
               </select>
             </div>
+            )}
             <div className="form-field">
-              <select className="form-select" value={filterAno} onChange={(e) => setFilterAno(e.target.value)}>
+              <select className="form-select" aria-label="Ano letivo" value={anoLetivo} onChange={(e) => setAnoLetivo(e.target.value)}>
                 <option value="">Todos os anos</option>
-                {years.map((y) => <option key={y} value={y}>{y}</option>)}
+                {anos.map((a) => <option key={a} value={a}>{a}</option>)}
               </select>
             </div>
-            <button className="btn btn-brand" onClick={() => load(0)}>
-              <Icon name="Filter" size={14} />
-              Filtrar
-            </button>
-            <button className="btn btn-secondary" onClick={() => { setFilterStatus(""); setFilterTurma(""); setFilterAno(""); load(0); }}>
-              Limpar
-            </button>
+            {filtrado && (
+              <button className="btn btn-secondary" onClick={() => { setBusca(""); setStatus(""); setTurmaId(""); setAnoLetivo(""); }}>Limpar</button>
+            )}
           </div>
         </div>
       </div>
 
-      {error && <div className="login-error"><Icon name="AlertCircle" size={14} /> {error}</div>}
-      <Feedback tipo={feedback?.tipo} mensagem={feedback?.mensagem} onFechar={() => setFeedback(null)} />
-
-      <ConfirmarModal
-        aberto={!!mudandoStatus}
-        titulo={
-          mudandoStatus?.novoStatus === "cancelada"
-            ? "Cancelar esta matrícula?"
-            : `Mudar a matrícula para "${STATUS_MAP[mudandoStatus?.novoStatus]?.label}"?`
-        }
-        textoConfirmar={STATUS_MAP[mudandoStatus?.novoStatus]?.label || "Confirmar"}
-        variante={mudandoStatus?.novoStatus === "cancelada" ? "btn-danger" : "btn-brand"}
-        processando={processandoStatus}
-        onCancelar={() => setMudandoStatus(null)}
-        onConfirmar={aplicarStatus}
-      >
-        <p>
-          {mudandoStatus?.novoStatus === "cancelada"
-            ? "O aluno deixa de constar na turma e sai das listas de frequência e de notas. Uma matrícula cancelada pode ser reativada depois, mas o período cancelado fica registrado."
-            : "A situação da matrícula muda para quem consulta a turma, a frequência e o boletim."}
-        </p>
-        {mudandoStatus?.item && (
-          <p className="ac-meta mt-2">
-            {mudandoStatus.item.alunoNome || mudandoStatus.item.numeroMatricula || "Matrícula"}
-            {mudandoStatus.item.turmaNome ? ` · ${mudandoStatus.item.turmaNome}` : ""}
-          </p>
-        )}
-      </ConfirmarModal>
+      <Feedback tipo={aviso?.tipo} mensagem={aviso?.mensagem} onFechar={() => setAviso(null)} />
 
       <div className="table-wrapper">
         <table className="data-table">
           <thead>
-            <tr>
-              <th>Nº Matrícula</th>
-              <th>Aluno</th>
-              <th>Turma / Curso</th>
-              <th>Data Matrícula</th>
-              <th>Status</th>
-              <th>Ações</th>
-            </tr>
+            <tr><th>Nº</th><th>Aluno</th><th>Turma</th><th>Tipo</th><th>Data</th><th>Status</th>{podeGerir && <th>Ações</th>}</tr>
           </thead>
           <tbody>
-            {loading ? (
-              Array.from({ length: 10 }).map((_, i) => (
-                <tr key={i}>{Array.from({ length: 6 }).map((_, j) => <td key={j}><div className="skeleton skeleton-text" /></td>)}</tr>
-              ))
-            ) : items.length === 0 ? (
-              <tr><td colSpan={6}>
-                <div className="empty-state">
-                  <div className="empty-state-icon"><Icon name="ClipboardList" size={28} /></div>
-                  <h3>Nenhuma matrícula encontrada</h3>
-                  <p>Registre a primeira matrícula de um aluno em uma turma.</p>
-                </div>
-              </td></tr>
-            ) : (
-              items.map((item) => (
-                <tr key={item.id}>
-                  <td className="td-muted" style={{ fontFamily: "monospace", fontSize: 12 }}>
-                    {item.numeroMatricula || "—"}
-                  </td>
-                  <td><strong>{item.alunoNome || "—"}</strong></td>
-                  <td className="td-muted">
-                    {item.turmaNome || "—"}
-                    {item.cursoNome && <span style={{ color: "var(--color-text-2)", fontSize: 11 }}> · {item.cursoNome}</span>}
-                  </td>
-                  <td className="td-muted">
-                    {item.dataMatricula
-                      ? new Date(item.dataMatricula).toLocaleDateString("pt-BR")
-                      : "—"}
-                  </td>
-                  <td>{statusBadge(item.status)}</td>
+            <LinhasEstado colSpan={podeGerir ? 7 : 6} carregando={lista.carregando} erro={lista.erro} vazio={lista.itens.length === 0}
+              icone="ClipboardList" tituloVazio="Nenhuma matrícula encontrada"
+              textoVazio={filtrado ? "Nenhuma matrícula com esses filtros." : "Matricule o primeiro aluno em uma turma."}
+              onTentarNovamente={lista.recarregar} />
+            {!lista.carregando && !lista.erro && lista.itens.map((m) => {
+              const s = STATUS[(m.status || "").toLowerCase()] || { label: m.status || "—", badge: "badge-secondary" };
+              return (
+                <tr key={m.id}>
+                  <td className="td-muted ac-mono">{m.numeroMatricula || "—"}</td>
+                  <td><strong>{m.alunoNome || "—"}</strong></td>
                   <td>
-                    <div className="td-actions">
-                      {item.status !== "ativa" && (
-                        <button className="btn btn-ghost btn-xs" onClick={() => updateStatus(item, "ativa")} title="Reativar" aria-label="Reativar matrícula">
-                          <Icon name="Check" size={12} />
-                        </button>
-                      )}
-                      {item.status === "ativa" && (
-                        <>
-                          <button className="btn btn-ghost btn-xs" onClick={() => updateStatus(item, "trancada")} title="Trancar" aria-label="Trancar matrícula">
-                            <Icon name="Lock" size={12} />
-                          </button>
-                          <button className="btn btn-ghost btn-xs" onClick={() => updateStatus(item, "concluida")} title="Concluir" aria-label="Concluir matrícula">
-                            <Icon name="CheckCircle" size={12} />
-                          </button>
-                          <button className="btn btn-ghost btn-xs text-danger" onClick={() => updateStatus(item, "cancelada")} title="Cancelar" aria-label="Cancelar matrícula">
-                            <Icon name="X" size={12} />
-                          </button>
-                        </>
-                      )}
-                    </div>
+                    {m.turmaNome || "—"}{m.anoLetivo ? ` (${m.anoLetivo})` : ""}
+                    {m.cursoNome && <div className="ac-meta">{m.cursoNome}</div>}
                   </td>
+                  <td className="td-muted">{TIPOS[m.tipo] || m.tipo || "—"}</td>
+                  <td className="td-muted">{m.dataMatricula ? formatarData(m.dataMatricula) : "—"}</td>
+                  <td><span className={`badge ${s.badge}`}>{s.label}</span></td>
+                  {podeGerir && (
+                    <td><div className="td-actions">
+                      <button className="btn btn-ghost btn-sm" onClick={() => setFormulario({ item: m })}
+                        title="Editar ou transferir de turma" aria-label={`Editar ou transferir ${m.alunoNome || m.numeroMatricula}`}>
+                        <Icon name="Edit" size={13} />
+                      </button>
+                      {m.status === "ativa" ? (
+                        <>
+                          {botaoAcao(m, "trancar", "Lock")}
+                          {botaoAcao(m, "concluir", "CheckCircle")}
+                          {botaoAcao(m, "cancelar", "X", true)}
+                        </>
+                      ) : botaoAcao(m, "reativar", "Unlock")}
+                    </div></td>
+                  )}
                 </tr>
-              ))
-            )}
+              );
+            })}
           </tbody>
         </table>
-        <Pagination page={page} totalPages={totalPages} total={total} pageSize={PAGE_SIZE} onPageChange={(p) => load(p)} />
+        <Pagination {...lista.paginacao} />
       </div>
 
-      {/* Nova Matrícula Modal - Multi-step */}
-      <Modal isOpen={modalOpen} onClose={() => setModalOpen(false)}
-        title="Nova Matrícula"
-        size="lg"
-        footer={
-          <div style={{ display: "flex", justifyContent: "space-between", width: "100%" }}>
-            <div>
-              {step > 1 && (
-                <button className="btn btn-secondary" onClick={() => setStep((s) => s - 1)}>
-                  ← Voltar
-                </button>
-              )}
-            </div>
-            <div style={{ display: "flex", gap: 8 }}>
-              <button className="btn btn-secondary" onClick={() => setModalOpen(false)}>Cancelar</button>
-              {step < 3 ? (
-                <button
-                  className="btn btn-brand"
-                  onClick={() => setStep((s) => s + 1)}
-                  disabled={(step === 1 && !selectedAluno) || (step === 2 && !selectedTurma)}
-                >
-                  Próximo →
-                </button>
-              ) : (
-                <button className="btn btn-brand" onClick={saveMatricula} disabled={saving || !selectedAluno || !selectedTurma}>
-                  {saving ? "Salvando..." : "Confirmar Matrícula"}
-                </button>
-              )}
-            </div>
-          </div>
-        }
-      >
-        {/* Steps indicator */}
-        <div className="steps" style={{ marginBottom: 24 }}>
-          {[
-            { n: 1, label: "Selecionar Aluno" },
-            { n: 2, label: "Selecionar Turma" },
-            { n: 3, label: "Confirmar" },
-          ].map((s, i, arr) => (
-            <div key={s.n} className={`step ${step > s.n ? "done" : step === s.n ? "active" : ""}`}>
-              <div className="step-circle">{step > s.n ? "✓" : s.n}</div>
-              <span className="step-label">{s.label}</span>
-              {i < arr.length - 1 && <div className="step-line" />}
-            </div>
-          ))}
-        </div>
+      {formulario && (
+        <MatriculaModal matricula={formulario.item} turmas={turmas} cursos={cursos} onFechar={() => setFormulario(null)}
+          onSalva={(mensagem) => {
+            setFormulario(null);
+            setAviso({ tipo: "sucesso", mensagem });
+            lista.recarregar();
+          }} />
+      )}
 
-        {/* Step 1: Selecionar Aluno */}
-        {step === 1 && (
-          <div>
-            <div className="form-field" style={{ marginBottom: 16 }}>
-              <label className="form-label">Buscar Aluno por nome ou CPF</label>
-              <div style={{ display: "flex", gap: 8 }}>
-                <input
-                  className="form-input"
-                  value={alunoSearch}
-                  onChange={(e) => setAlunoSearch(e.target.value)}
-                  placeholder="Nome ou CPF do aluno..."
-                  onKeyDown={(e) => e.key === "Enter" && searchAlunos(alunoSearch)}
-                />
-                <button className="btn btn-brand" onClick={() => searchAlunos(alunoSearch)}>
-                  <Icon name="Search" size={14} />
-                </button>
-              </div>
-            </div>
-
-            {alunoSearching && <div style={{ textAlign: "center", color: "var(--color-text-2)", padding: 20 }}>Buscando...</div>}
-
-            {alunoResults.length > 0 && (
-              <div style={{ border: "1px solid var(--color-border)", borderRadius: "var(--radius-md)", overflow: "hidden" }}>
-                {alunoResults.map((a) => (
-                  <div
-                    key={a.id}
-                    onClick={() => setSelectedAluno(a)}
-                    style={{
-                      padding: "12px 16px",
-                      cursor: "pointer",
-                      borderBottom: "1px solid var(--color-border)",
-                      background: selectedAluno?.id === a.id ? "var(--color-brand-dim)" : "transparent",
-                      display: "flex", alignItems: "center", gap: 12,
-                      transition: "background 0.15s",
-                    }}
-                  >
-                    <div style={{
-                      width: 32, height: 32, borderRadius: "50%",
-                      background: "var(--color-brand)", color: "#fff",
-                      display: "flex", alignItems: "center", justifyContent: "center",
-                      fontWeight: 700, fontSize: 13, flexShrink: 0,
-                    }}>
-                      {a.nome?.[0]?.toUpperCase()}
-                    </div>
-                    <div>
-                      <div style={{ fontWeight: 600, color: "var(--color-text)" }}>{a.nome}</div>
-                      <div style={{ fontSize: 12, color: "var(--color-text-2)" }}>
-                        {a.cpf ? `CPF: ${a.cpf}` : ""}{a.email ? ` · ${a.email}` : ""}
-                      </div>
-                    </div>
-                    {selectedAluno?.id === a.id && (
-                      <div style={{ marginLeft: "auto", color: "var(--color-brand)" }}>
-                        <Icon name="Check" size={16} />
-                      </div>
-                    )}
-                  </div>
-                ))}
-              </div>
-            )}
-
-            {selectedAluno && (
-              <div style={{
-                marginTop: 16, padding: "12px 16px",
-                background: "var(--color-success-dim)",
-                border: "1px solid var(--color-success)",
-                borderRadius: "var(--radius-md)",
-                color: "var(--color-success)", display: "flex", alignItems: "center", gap: 8,
-              }}>
-                <Icon name="CheckCircle" size={16} />
-                <strong>Selecionado:</strong> {selectedAluno.nome}
-              </div>
-            )}
-          </div>
+      <ConfirmarModal aberto={!!acao} titulo={acao ? ACOES[acao.nome].titulo : ""} textoConfirmar={acao ? ACOES[acao.nome].botao : ""}
+        variante={acao ? ACOES[acao.nome].variante : "btn-brand"} processando={processando} erro={erroAcao}
+        onCancelar={() => setAcao(null)} onConfirmar={aplicar}>
+        <p>{acao && ACOES[acao.nome].texto}</p>
+        {acao && (
+          <p className="ac-meta mt-2">{[acao.item.alunoNome, acao.item.turmaNome].filter(Boolean).join(" · ")}</p>
         )}
-
-        {/* Step 2: Selecionar Turma */}
-        {step === 2 && (
-          <div>
-            <div className="form-field" style={{ marginBottom: 16 }}>
-              <label className="form-label" htmlFor="matriculas-turma-search">Filtrar turmas</label>
-              <input id="matriculas-turma-search"
-                className="form-input"
-                value={turmaSearch}
-                onChange={(e) => setTurmaSearch(e.target.value)}
-                placeholder="Buscar por nome da turma ou curso..."
-              />
-            </div>
-
-            <div style={{ border: "1px solid var(--color-border)", borderRadius: "var(--radius-md)", overflow: "hidden", maxHeight: 320, overflowY: "auto" }}>
-              {filteredTurmas.length === 0 ? (
-                <div style={{ padding: 20, textAlign: "center", color: "var(--color-text-2)" }}>Nenhuma turma disponível</div>
-              ) : filteredTurmas.map((t) => (
-                <div
-                  key={t.id}
-                  onClick={() => setSelectedTurma(t)}
-                  style={{
-                    padding: "12px 16px",
-                    cursor: "pointer",
-                    borderBottom: "1px solid var(--color-border)",
-                    background: selectedTurma?.id === t.id ? "var(--color-brand-dim)" : "transparent",
-                    display: "flex", alignItems: "center", justifyContent: "space-between",
-                    transition: "background 0.15s",
-                  }}
-                >
-                  <div>
-                    <div style={{ fontWeight: 600, color: "var(--color-text)" }}>{t.nome}</div>
-                    <div style={{ fontSize: 12, color: "var(--color-text-2)" }}>
-                      {t.cursoNome || "—"} · {t.anoLetivo || "—"} · {t.turno || "—"}
-                    </div>
-                  </div>
-                  <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
-                    {t.capacidade && (
-                      <span className="badge badge-secondary">{t.totalAlunos || 0}/{t.capacidade} alunos</span>
-                    )}
-                    {selectedTurma?.id === t.id && (
-                      <div style={{ color: "var(--color-brand)" }}><Icon name="Check" size={16} /></div>
-                    )}
-                  </div>
-                </div>
-              ))}
-            </div>
-          </div>
-        )}
-
-        {/* Step 3: Confirmar */}
-        {step === 3 && (
-          <div className="form-grid">
-            {/* Summary */}
-            <div style={{
-              background: "var(--color-bg-3)",
-              border: "1px solid var(--color-border)",
-              borderRadius: "var(--radius-md)",
-              padding: 16,
-            }}>
-              <div style={{ fontWeight: 700, marginBottom: 10, color: "var(--color-text)" }}>Resumo da Matrícula</div>
-              <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
-                <div style={{ display: "flex", justifyContent: "space-between" }}>
-                  <span style={{ color: "var(--color-text-2)" }}>Aluno:</span>
-                  <strong style={{ color: "var(--color-text)" }}>{selectedAluno?.nome}</strong>
-                </div>
-                <div style={{ display: "flex", justifyContent: "space-between" }}>
-                  <span style={{ color: "var(--color-text-2)" }}>Turma:</span>
-                  <strong style={{ color: "var(--color-text)" }}>{selectedTurma?.nome}</strong>
-                </div>
-                <div style={{ display: "flex", justifyContent: "space-between" }}>
-                  <span style={{ color: "var(--color-text-2)" }}>Curso:</span>
-                  <span style={{ color: "var(--color-text)" }}>{selectedTurma?.cursoNome || "—"}</span>
-                </div>
-                <div style={{ display: "flex", justifyContent: "space-between" }}>
-                  <span style={{ color: "var(--color-text-2)" }}>Ano Letivo:</span>
-                  <span style={{ color: "var(--color-text)" }}>{selectedTurma?.anoLetivo || "—"}</span>
-                </div>
-                <div style={{ display: "flex", justifyContent: "space-between" }}>
-                  <span style={{ color: "var(--color-text-2)" }}>Turno:</span>
-                  <span style={{ color: "var(--color-text)" }}>{selectedTurma?.turno || "—"}</span>
-                </div>
-              </div>
-            </div>
-
-            <div className="form-grid-2">
-              <div className="form-field">
-                <label className="form-label" htmlFor="matriculas-matricula-tipo">Tipo de Matrícula</label>
-                <select id="matriculas-matricula-tipo" className="form-select" value={matriculaTipo} onChange={(e) => setMatriculaTipo(e.target.value)}>
-                  {TIPOS_MATRICULA.map(t => <option key={t} value={t}>{TIPOS_LABELS[t]}</option>)}
-                </select>
-              </div>
-              <div className="form-field">
-                <label className="form-label" htmlFor="matriculas-matricula-data">Data da Matrícula</label>
-                <input id="matriculas-matricula-data" className="form-input" type="date" value={matriculaData}
-                  onChange={(e) => setMatriculaData(e.target.value)} />
-              </div>
-            </div>
-
-            <div className="form-field">
-              <label className="form-label" htmlFor="matriculas-matricula-desconto">Desconto (%)</label>
-              <input id="matriculas-matricula-desconto" className="form-input" type="number" min="0" max="100" step="0.01"
-                value={matriculaDesconto} onChange={(e) => setMatriculaDesconto(e.target.value)}
-                placeholder="0.00" />
-            </div>
-
-            <div className="form-field">
-              <label className="form-label" htmlFor="matriculas-matricula-obs">Observações</label>
-              <textarea id="matriculas-matricula-obs" className="form-textarea" value={matriculaObs}
-                onChange={(e) => setMatriculaObs(e.target.value)}
-                placeholder="Observações sobre a matrícula (opcional)..." rows={3} />
-            </div>
-          </div>
-        )}
-      </Modal>
+      </ConfirmarModal>
     </div>
   );
 }

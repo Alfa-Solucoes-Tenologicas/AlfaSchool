@@ -1,157 +1,85 @@
-import { useState, useEffect, useCallback } from "react";
+import { useState } from "react";
+import { useSearchParams } from "react-router-dom";
 import { api } from "../services/api";
+import { useLista, useTextoAtrasado } from "../hooks/useLista";
+import { usePermissao } from "../hooks/usePermissao";
 import { Modal } from "../components/Modal";
 import { Pagination } from "../components/Pagination";
 import { Icon } from "../components/Icon";
 import { Feedback } from "../components/access/Feedback";
+import { LinhasEstado } from "../components/access/EstadoLista";
+import { ExcluirModal } from "../components/diario/ExcluirModal";
+import { hojeIso } from "../utils/tempo";
 import { formatarCpf, cpfValido, formatarTelefone, telefoneValido, emailValido } from "../utils/documento";
 
-const PAGE_SIZE = 20;
-const STATUS_OPTS = ["ativo", "inativo", "licença"];
-const EMPTY_FORM = {
-  nome: "", cpf: "", email: "", telefone: "", especialidade: "",
-  dataNascimento: "", dataContratacao: "", status: "ativo",
+const STATUS = {
+  ativo: { label: "Ativo", badge: "badge-success" },
+  inativo: { label: "Inativo", badge: "badge-danger" },
+  licenca: { label: "Licença", badge: "badge-warning" },
 };
+// Aceita a grafia antiga "licença" sem perder o status ao editar.
+const chaveStatus = (s) => (s || "ativo").toLowerCase().replace("ç", "c");
 
-export function ProfessoresPage() {
-  const [items, setItems] = useState([]);
-  const [total, setTotal] = useState(0);
-  const [page, setPage] = useState(0);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState("");
-  const [feedback, setFeedback] = useState(null);
-  const [search, setSearch] = useState("");
-  const [modalOpen, setModalOpen] = useState(false);
-  const [editItem, setEditItem] = useState(null);
-  const [form, setForm] = useState(EMPTY_FORM);
-  const [saving, setSaving] = useState(false);
+function ProfessorModal({ professor, onFechar, onSalvo }) {
+  const [form, setForm] = useState({
+    nome: professor?.nome || "",
+    cpf: professor?.cpf || "",
+    email: professor?.email || "",
+    telefone: professor?.telefone || "",
+    especialidade: professor?.especialidade || "",
+    dataNascimento: professor?.dataNascimento || "",
+    dataContratacao: professor?.dataContratacao || "",
+    status: chaveStatus(professor?.status),
+  });
   const [erros, setErros] = useState({});
-  const [deleteId, setDeleteId] = useState(null);
-
-  const load = useCallback(async (p = 0) => {
-    setLoading(true); setError("");
-    try {
-      const params = new URLSearchParams({ page: p, size: PAGE_SIZE });
-      if (search) params.set("q", search);
-      const data = await api.get(`/professores?${params}`);
-      setItems(data?.content || data || []);
-      setTotal(data?.totalElements ?? (data?.content ?? data ?? []).length);
-      setPage(p);
-    } catch (err) { setError(err.message); }
-    finally { setLoading(false); }
-  }, [search]);
-
-  useEffect(() => { load(0); }, []);
-
-  const openNew = () => { setEditItem(null); setForm(EMPTY_FORM); setModalOpen(true); };
-  const openEdit = (item) => {
-    setEditItem(item);
-    setForm({
-      nome: item.nome || "", cpf: item.cpf || "", email: item.email || "",
-      telefone: item.telefone || "", especialidade: item.especialidade || "",
-      dataNascimento: item.dataNascimento || "", dataContratacao: item.dataContratacao || "",
-      status: item.status || "ativo",
-    });
-    setModalOpen(true);
-  };
+  const [erro, setErro] = useState("");
+  const [saving, setSaving] = useState(false);
+  const f = (k) => (e) => setForm((prev) => ({ ...prev, [k]: e.target.value }));
 
   const save = async () => {
     // Erro no proprio campo: a caixa de alerta do sistema nao diz qual campo
-    // esta errado, e esta tela tem CPF, e-mail e dois telefones.
+    // esta errado, e esta tela tem CPF, e-mail e telefone.
     const e = {};
     if (!form.nome.trim()) e.nome = "Informe o nome do professor.";
     if (form.cpf && !cpfValido(form.cpf)) e.cpf = "CPF inválido. Confira os números.";
     if (!emailValido(form.email)) e.email = "E-mail inválido.";
     if (!telefoneValido(form.telefone)) e.telefone = "Telefone precisa de DDD e número.";
-    if (Object.keys(e).length > 0) { setErros(e); return; }
-    setErros({});
+    setErros(e);
+    if (Object.keys(e).length > 0) return;
     setSaving(true);
+    setErro("");
+    const corpo = {
+      nome: form.nome.trim(),
+      cpf: form.cpf || null,
+      email: form.email.trim() || null,
+      telefone: form.telefone || null,
+      especialidade: form.especialidade.trim() || null,
+      dataNascimento: form.dataNascimento || null,
+      dataContratacao: form.dataContratacao || null,
+      status: form.status,
+      // A tela não mostra a unidade; sem reenviar, editar desligava o professor dela.
+      unitId: professor?.unitId ?? null,
+    };
     try {
-      if (editItem) await api.put(`/professores/${editItem.id}`, form);
-      else await api.post("/professores", form);
-      setModalOpen(false); load(page);
-    } catch (err) { setFeedback({ tipo: "erro", mensagem: err.message }); }
-    finally { setSaving(false); }
-  };
-
-  const confirmDelete = async () => {
-    try { await api.delete(`/professores/${deleteId}`); setDeleteId(null); load(page); }
-    catch (err) { setFeedback({ tipo: "erro", mensagem: err.message }); }
-  };
-
-  const f = (k) => (e) => setForm(prev => ({ ...prev, [k]: e.target.value }));
-  const totalPages = Math.ceil(total / PAGE_SIZE);
-
-  const statusBadge = (s) => {
-    const map = { ativo: "badge-success", inativo: "badge-danger", "licença": "badge-warning" };
-    return <span className={`badge ${map[s] || "badge-secondary"}`}>{s}</span>;
+      if (professor) await api.put(`/professores/${professor.id}`, corpo);
+      else await api.post("/professores", corpo);
+      onSalvo();
+    } catch (falha) {
+      setErro(falha.message);
+      setSaving(false);
+    }
   };
 
   return (
-    <div className="page">
-      <div className="page-header">
-        <div>
-          <h1 className="page-title">Professores</h1>
-          <p className="page-subtitle">Gerencie o corpo docente da escola</p>
-        </div>
-        <button className="btn btn-brand" onClick={openNew}><Icon name="Plus" size={14} /> Novo Professor</button>
-      </div>
-
-      <div className="card">
-        <div className="card-body">
-          <div className="filter-bar">
-            <div className="form-field" style={{ flex: 1 }}>
-              <input className="form-input" placeholder="Buscar por nome, CPF ou e-mail..."
-                value={search} onChange={e => setSearch(e.target.value)} onKeyDown={e => e.key === "Enter" && load(0)} />
-            </div>
-            <button className="btn btn-brand" onClick={() => load(0)}><Icon name="Filter" size={14} /> Filtrar</button>
-            <button className="btn btn-secondary" onClick={() => { setSearch(""); load(0); }}>Limpar</button>
-          </div>
-        </div>
-      </div>
-
-      {error && <div className="login-error"><Icon name="AlertCircle" size={14} /> {error}</div>}
-
-      <Feedback tipo={feedback?.tipo} mensagem={feedback?.mensagem} onFechar={() => setFeedback(null)} />
-
-      <div className="table-wrapper">
-        <table className="data-table">
-          <thead>
-            <tr><th>Nome</th><th>CPF</th><th>E-mail</th><th>Telefone</th><th>Especialidade</th><th>Status</th><th>Ações</th></tr>
-          </thead>
-          <tbody>
-            {loading ? Array.from({ length: 8 }).map((_, i) => (
-              <tr key={i}>{Array.from({ length: 7 }).map((_, j) => <td key={j}><div className="skeleton skeleton-text" /></td>)}</tr>
-            )) : items.length === 0 ? (
-              <tr><td colSpan={7}><div className="empty-state">
-                <div className="empty-state-icon"><Icon name="Users" size={28} /></div>
-                <h3>Nenhum professor encontrado</h3>
-                <p>Cadastre o primeiro professor para começar.</p>
-              </div></td></tr>
-            ) : items.map(item => (
-              <tr key={item.id}>
-                <td><strong>{item.nome}</strong></td>
-                <td className="td-muted">{item.cpf || "—"}</td>
-                <td className="td-muted">{item.email || "—"}</td>
-                <td className="td-muted">{item.telefone || "—"}</td>
-                <td className="td-muted">{item.especialidade || "—"}</td>
-                <td>{statusBadge(item.status)}</td>
-                <td><div className="td-actions">
-                  <button className="btn btn-ghost btn-sm" onClick={() => openEdit(item)} title="Editar" aria-label="Editar"><Icon name="Edit" size={13} /></button>
-                  <button className="btn btn-ghost btn-sm text-danger" onClick={() => setDeleteId(item.id)} title="Excluir" aria-label="Excluir"><Icon name="Trash" size={13} /></button>
-                </div></td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
-        <Pagination page={page} totalPages={totalPages} total={total} pageSize={PAGE_SIZE} onPageChange={p => load(p)} />
-      </div>
-
-      <Modal isOpen={modalOpen} onClose={() => setModalOpen(false)}
-        title={editItem ? "Editar Professor" : "Novo Professor"}
-        footer={<><button className="btn btn-secondary" onClick={() => setModalOpen(false)}>Cancelar</button>
-          <button className="btn btn-brand" onClick={save} disabled={saving}>{saving ? "Salvando..." : "Salvar"}</button></>}>
+    <Modal isOpen onClose={onFechar} title={professor ? "Editar professor" : "Novo professor"}
+      footer={
+        <>
+          <button className="btn btn-secondary" onClick={onFechar} disabled={saving}>Cancelar</button>
+          <button className="btn btn-brand" onClick={save} disabled={saving}>{saving ? "Salvando..." : "Salvar"}</button>
+        </>
+      }>
         <div className="form-grid">
+          <Feedback tipo="erro" mensagem={erro} />
           <div className="form-field">
             <label className="form-label required" htmlFor="prof-nome">Nome Completo</label>
             <input
@@ -218,25 +146,117 @@ export function ProfessoresPage() {
               <input id="prof-especialidade" className="form-input" value={form.especialidade} onChange={f("especialidade")} placeholder="Ex: Matemática" maxLength={120} /></div>
             <div className="form-field"><label className="form-label" htmlFor="prof-status">Status</label>
               <select id="prof-status" className="form-select" value={form.status} onChange={f("status")}>
-                {STATUS_OPTS.map(s => <option key={s} value={s}>{s.charAt(0).toUpperCase() + s.slice(1)}</option>)}
+                {Object.entries(STATUS).map(([v, st]) => <option key={v} value={v}>{st.label}</option>)}
               </select></div>
           </div>
           <div className="form-grid-2">
             <div className="form-field"><label className="form-label" htmlFor="prof-nascimento">Data de Nascimento</label>
-              <input id="prof-nascimento" className="form-input" type="date" max={new Date().toISOString().slice(0, 10)} value={form.dataNascimento} onChange={f("dataNascimento")} /></div>
+              <input id="prof-nascimento" className="form-input" type="date" max={hojeIso()} value={form.dataNascimento} onChange={f("dataNascimento")} /></div>
             {/* Contratacao futura e recusada pelo backend: professor com admissao
                  a frente apareceria na lista de quem pode lancar nota hoje. */}
             <div className="form-field"><label className="form-label" htmlFor="prof-contratacao">Data de Contratação</label>
-              <input id="prof-contratacao" className="form-input" type="date" max={new Date().toISOString().slice(0, 10)} value={form.dataContratacao} onChange={f("dataContratacao")} /></div>
+              <input id="prof-contratacao" className="form-input" type="date" max={hojeIso()} value={form.dataContratacao} onChange={f("dataContratacao")} /></div>
           </div>
         </div>
-      </Modal>
+    </Modal>
+  );
+}
 
-      <Modal isOpen={!!deleteId} onClose={() => setDeleteId(null)} title="Confirmar Exclusão" size="sm"
-        footer={<><button className="btn btn-secondary" onClick={() => setDeleteId(null)}>Cancelar</button>
-          <button className="btn btn-danger" onClick={confirmDelete}>Excluir</button></>}>
-        <p style={{ color: "var(--color-text)" }}>Tem certeza que deseja excluir este professor?</p>
-      </Modal>
+/** A busca do topo navega para /professores?q=nome; a `key` recomeça a lista a cada busca nova. */
+export function ProfessoresPage() {
+  const [params] = useSearchParams();
+  const q = params.get("q") || "";
+  return <ListaProfessores key={q} buscaInicial={q} />;
+}
+
+function ListaProfessores({ buscaInicial }) {
+  const { pode } = usePermissao();
+  const podeGerir = pode("PROFESSORES_GERIR");
+  const [busca, setBusca] = useState(buscaInicial);
+  const q = useTextoAtrasado(busca);
+  const lista = useLista("/professores", { q });
+  const [formulario, setFormulario] = useState(null);
+  const [excluindo, setExcluindo] = useState(null);
+  const [aviso, setAviso] = useState(null);
+
+  const concluir = (mensagem) => {
+    setFormulario(null);
+    setExcluindo(null);
+    setAviso({ tipo: "sucesso", mensagem });
+    lista.recarregar();
+  };
+
+  return (
+    <div className="page">
+      <div className="page-header">
+        <div>
+          <h1 className="page-title">Professores</h1>
+          <p className="page-subtitle">Corpo docente da escola</p>
+        </div>
+        {podeGerir && (
+          <button className="btn btn-brand" onClick={() => setFormulario({ item: null })}>
+            <Icon name="Plus" size={14} /> Novo professor
+          </button>
+        )}
+      </div>
+
+      <div className="card">
+        <div className="card-body">
+          <div className="filter-bar">
+            <div className="form-field" style={{ flex: 1 }}>
+              <input className="form-input" type="search" aria-label="Buscar professor" placeholder="Nome, CPF ou e-mail"
+                value={busca} onChange={(e) => setBusca(e.target.value)} />
+            </div>
+            {busca && <button className="btn btn-secondary" onClick={() => setBusca("")}>Limpar</button>}
+          </div>
+        </div>
+      </div>
+
+      <Feedback tipo={aviso?.tipo} mensagem={aviso?.mensagem} onFechar={() => setAviso(null)} />
+
+      <div className="table-wrapper">
+        <table className="data-table">
+          <thead>
+            <tr><th>Nome</th><th>CPF</th><th>E-mail</th><th>Telefone</th><th>Especialidade</th><th>Status</th>{podeGerir && <th>Ações</th>}</tr>
+          </thead>
+          <tbody>
+            <LinhasEstado colSpan={podeGerir ? 7 : 6} carregando={lista.carregando} erro={lista.erro} vazio={lista.itens.length === 0}
+              icone="Users" tituloVazio="Nenhum professor encontrado"
+              textoVazio={q ? "Nenhum professor com essa busca." : "Cadastre o primeiro professor."}
+              onTentarNovamente={lista.recarregar} />
+            {!lista.carregando && !lista.erro && lista.itens.map((p) => {
+              const s = STATUS[chaveStatus(p.status)] || { label: p.status, badge: "badge-secondary" };
+              return (
+                <tr key={p.id}>
+                  <td><strong>{p.nome}</strong></td>
+                  <td className="td-muted">{p.cpf || "—"}</td>
+                  <td className="td-muted">{p.email || "—"}</td>
+                  <td className="td-muted">{p.telefone || "—"}</td>
+                  <td className="td-muted">{p.especialidade || "—"}</td>
+                  <td><span className={`badge ${s.badge}`}>{s.label}</span></td>
+                  {podeGerir && (
+                    <td><div className="td-actions">
+                      <button className="btn btn-ghost btn-sm" onClick={() => setFormulario({ item: p })} title="Editar" aria-label={`Editar ${p.nome}`}><Icon name="Edit" size={13} /></button>
+                      <button className="btn btn-ghost btn-sm text-danger" onClick={() => setExcluindo(p)} title="Excluir" aria-label={`Excluir ${p.nome}`}><Icon name="Trash" size={13} /></button>
+                    </div></td>
+                  )}
+                </tr>
+              );
+            })}
+          </tbody>
+        </table>
+        <Pagination {...lista.paginacao} />
+      </div>
+
+      {formulario && (
+        <ProfessorModal professor={formulario.item} onFechar={() => setFormulario(null)} onSalvo={() => concluir("Professor salvo.")} />
+      )}
+      {excluindo && (
+        <ExcluirModal caminho={`/professores/${excluindo.id}`} titulo="Excluir este professor?"
+          onFechar={() => setExcluindo(null)} onExcluido={() => concluir("Professor excluído.")}>
+          <p><strong>{excluindo.nome}</strong> sai do cadastro. Se ele ainda estiver vinculado a uma turma, a exclusão é recusada: nesse caso, remova o vínculo ou mude o status para inativo.</p>
+        </ExcluirModal>
+      )}
     </div>
   );
 }

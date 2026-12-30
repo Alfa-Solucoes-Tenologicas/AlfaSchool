@@ -1,6 +1,7 @@
 package br.com.alfaschool.backend.application.access.portal.dto;
 
 import java.time.LocalDate;
+import java.time.LocalTime;
 import java.util.UUID;
 
 /**
@@ -16,6 +17,12 @@ public record PortalAutorizacaoResumo(
         String documentoMascarado,
         String status,
         String origem,
-        LocalDate validoAte
+        LocalDate validoAte,
+        LocalDate validoDe,
+        String diasSemana,
+        LocalTime horaInicio,
+        LocalTime horaFim,
+        /** Preenchido so' quando a escola suspendeu ou revogou. */
+        String motivo
 ) {
 }

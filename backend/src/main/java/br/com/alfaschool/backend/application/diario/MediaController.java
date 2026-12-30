@@ -42,6 +42,16 @@ public class MediaController {
                 mediaService.recalcularTodasMedias(matriculaId)));
     }
 
+    /** Recalcula a média de todos os alunos ativos da turma na disciplina. */
+    @PostMapping("/recalcular-turma")
+    @PreAuthorize("isAuthenticated() and hasAuthority('PERM_NOTAS_LANCAR')")
+    public ResponseEntity<ApiResponse<List<MediaResponse>>> recalcularTurma(
+            @RequestParam UUID turmaId,
+            @RequestParam UUID disciplinaId) {
+        return ResponseEntity.ok(ApiResponse.of(200, "Médias da turma recalculadas",
+                mediaService.recalcularTurma(turmaId, disciplinaId)));
+    }
+
     /**
      * Lista médias de uma turma/disciplina.
      */

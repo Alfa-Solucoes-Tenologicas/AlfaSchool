@@ -132,7 +132,7 @@ public class NotificacaoService implements NotificacaoPort {
                 continue;
             }
 
-            for (AccNotificacaoPreferencia preferencia : aplicaveis) {
+            for (AccNotificacaoPreferencia preferencia : maisEspecificas(aplicaveis)) {
                 if (!preferencia.temConsentimento()) {
                     log.info("Envio bloqueado por falta de opt-in: titular={} canal={} evento={} "
                                     + "(habilitado={}, optInEm={})",
@@ -153,6 +153,18 @@ public class NotificacaoService implements NotificacaoPort {
             worker.processar(envio.getId());
         }
         return criados;
+    }
+
+    /**
+     * Em cada canal, a escolha para ESTE aviso vence a escolha geral. Quem
+     * liga tudo e desliga "saida" recusou a saida: sem isto a preferencia
+     * geral mandava a mensagem assim mesmo, contra o que a familia pediu.
+     */
+    private static List<AccNotificacaoPreferencia> maisEspecificas(List<AccNotificacaoPreferencia> aplicaveis) {
+        return aplicaveis.stream()
+                .filter(p -> p.getEvento() != null || aplicaveis.stream()
+                        .noneMatch(o -> o.getCanal() == p.getCanal() && o.getEvento() != null))
+                .toList();
     }
 
     private AccNotificacaoEnvio montarEnvio(UUID tenantId, EventoNotificacao evento, UUID alunoId,
@@ -177,7 +189,9 @@ public class NotificacaoService implements NotificacaoPort {
         }
 
         Map<String, String> completas = new LinkedHashMap<>(variaveis);
-        completas.putIfAbsent("destinatario", destinatario.nome() == null ? "" : destinatario.nome());
+        String nomeDestinatario = destinatario.nome() == null ? "" : destinatario.nome();
+        completas.putIfAbsent("destinatario", nomeDestinatario);
+        completas.putIfAbsent("responsavel", nomeDestinatario);
 
         AccNotificacaoEnvio envio = new AccNotificacaoEnvio();
         envio.setTenantId(tenantId);

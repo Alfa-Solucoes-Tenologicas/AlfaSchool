@@ -55,6 +55,15 @@ public class AccFechamento {
     @Column(name = "fechado_em")
     private Instant fechadoEm;
 
+    @Column(name = "reaberto_por")
+    private UUID reabertoPor;
+
+    @Column(name = "reaberto_em")
+    private Instant reabertoEm;
+
+    @Column(name = "motivo_reabertura", length = 255)
+    private String motivoReabertura;
+
     @CreatedDate
     @Column(name = "created_at", nullable = false, updatable = false)
     private Instant createdAt;
@@ -80,6 +89,15 @@ public class AccFechamento {
     public void setFechadoPor(UUID v) { this.fechadoPor = v; }
     public Instant getFechadoEm() { return fechadoEm; }
     public void setFechadoEm(Instant v) { this.fechadoEm = v; }
+
+    public UUID getReabertoPor() { return reabertoPor; }
+    public void setReabertoPor(UUID v) { this.reabertoPor = v; }
+
+    public Instant getReabertoEm() { return reabertoEm; }
+    public void setReabertoEm(Instant v) { this.reabertoEm = v; }
+
+    public String getMotivoReabertura() { return motivoReabertura; }
+    public void setMotivoReabertura(String v) { this.motivoReabertura = v; }
     public Instant getCreatedAt() { return createdAt; }
     public Instant getUpdatedAt() { return updatedAt; }
 

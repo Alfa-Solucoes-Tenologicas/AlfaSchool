@@ -2,8 +2,10 @@ package br.com.alfaschool.backend.application.access.retirada;
 
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.http.HttpStatus;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Component;
+import org.springframework.web.server.ResponseStatusException;
 
 import java.time.DayOfWeek;
 import java.time.Instant;
@@ -127,6 +129,38 @@ public class RetiradaLookupJdbc implements AlunosAutorizadosPort, ContextoAlunoP
             // nao aparece na TV da sala. Nao vale derrubar a portaria.
             log.warn("Falha ao resolver turma/sala do aluno {} (tenant {})", alunoId, tenantId, e);
             return ContextoAluno.vazio();
+        }
+    }
+
+    /** Sem try/catch de proposito: se nao deu para conferir, a retirada nao abre. */
+    @Override
+    public void exigirDoTenant(UUID tenantId, UUID alunoId, UUID unitId, UUID portariaId) {
+        exigir("SELECT COUNT(*) FROM alunos WHERE id = ? AND tenant_id = ? AND deleted = FALSE",
+                tenantId, alunoId, "Aluno invalido");
+        if (unitId != null) {
+            exigir("SELECT COUNT(*) FROM units WHERE id = ? AND tenant_id = ? AND deleted = FALSE",
+                    tenantId, unitId, "Unidade invalida");
+        }
+        if (portariaId != null) {
+            exigir("SELECT COUNT(*) FROM acc_portarias WHERE id = ? AND tenant_id = ? AND deleted = FALSE",
+                    tenantId, portariaId, "Portaria invalida");
+        }
+    }
+
+    @Override
+    public String nomeDaPessoa(UUID tenantId, UUID pessoaAutorizadaId) {
+        if (tenantId == null || pessoaAutorizadaId == null) {
+            return null;
+        }
+        return jdbc.query("SELECT nome FROM acc_pessoas_autorizadas WHERE id = ? AND tenant_id = ?",
+                (rs, i) -> rs.getString(1), pessoaAutorizadaId.toString(), tenantId.toString())
+                .stream().findFirst().orElse(null);
+    }
+
+    private void exigir(String sql, UUID tenantId, UUID id, String erro) {
+        Long total = jdbc.queryForObject(sql, Long.class, String.valueOf(id), tenantId.toString());
+        if (total == null || total == 0L) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, erro);
         }
     }
 

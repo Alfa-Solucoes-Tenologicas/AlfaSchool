@@ -78,6 +78,7 @@ public class NotificacaoConfigService {
         if (request.provider() != null) {
             config.setProvider(request.provider());
         }
+        validarConfigJson(request.configJson());
         config.setRemetente(request.remetente());
         config.setConfigJson(request.configJson());
         if (request.limiteDiario() != null) {
@@ -90,6 +91,33 @@ public class NotificacaoConfigService {
         // null = nao mexer no segredo; vazio = apagar; valor = cifrar.
         if (request.segredo() != null) {
             config.setSegredoCifrado(request.segredo().isBlank() ? null : segredoCifrador.cifrar(request.segredo()));
+        }
+    }
+
+    /**
+     * config_json volta para a tela. Senha ali dentro seria devolvida em
+     * claro, furando a regra do segredo — por isso e' recusada na entrada.
+     */
+    private void validarConfigJson(String configJson) {
+        if (configJson == null || configJson.isBlank()) {
+            return;
+        }
+        com.fasterxml.jackson.databind.JsonNode n;
+        try {
+            n = new com.fasterxml.jackson.databind.ObjectMapper().readTree(configJson);
+        } catch (com.fasterxml.jackson.core.JsonProcessingException e) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Configuração do canal inválida");
+        }
+        if (n == null || !n.isObject()) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Configuração do canal inválida");
+        }
+        for (java.util.Iterator<String> it = n.fieldNames(); it.hasNext(); ) {
+            String campo = it.next().toLowerCase(java.util.Locale.ROOT);
+            if (campo.contains("senha") || campo.contains("password") || campo.contains("segredo")
+                    || campo.contains("secret") || campo.contains("token")) {
+                throw new ResponseStatusException(HttpStatus.BAD_REQUEST,
+                        "A credencial do provedor vai no campo próprio, nunca na configuração");
+            }
         }
     }
 

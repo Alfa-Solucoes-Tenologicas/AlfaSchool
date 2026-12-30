@@ -23,10 +23,12 @@ public record AvaliacaoResponse(
         String criterios,
         LocalDate dataEntrega,
         Boolean permiteRecuperacao,
+        /** Quantos alunos ja' tem nota nesta avaliacao. */
+        long notasLancadas,
         Instant createdAt,
         Instant updatedAt
 ) {
-    public static AvaliacaoResponse from(Avaliacao a) {
+    public static AvaliacaoResponse from(Avaliacao a, long notasLancadas) {
         return new AvaliacaoResponse(
                 a.getId(),
                 a.getTenantId(),
@@ -44,6 +46,7 @@ public record AvaliacaoResponse(
                 a.getCriterios(),
                 a.getDataEntrega(),
                 a.getPermiteRecuperacao(),
+                notasLancadas,
                 a.getCreatedAt(),
                 a.getUpdatedAt()
         );

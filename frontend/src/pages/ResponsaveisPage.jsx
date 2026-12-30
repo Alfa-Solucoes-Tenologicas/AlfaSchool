@@ -1,8 +1,11 @@
 import { useState, useEffect, useCallback } from "react";
+import { useSearchParams } from "react-router-dom";
 import { api } from "../services/api";
+import { lerFoto } from "../utils/foto";
 import { Modal } from "../components/Modal";
 import { Pagination } from "../components/Pagination";
 import { Icon } from "../components/Icon";
+import { usePermissao } from "../hooks/usePermissao";
 import { Feedback } from "../components/access/Feedback";
 import { Avatar } from "../components/Avatar";
 import { useCepLookup } from "../hooks/useCepLookup";
@@ -27,13 +30,17 @@ const EMPTY_FORM = {
 };
 
 export function ResponsaveisPage() {
+  const { pode } = usePermissao();
+  const podeGerir = pode("RESPONSAVEIS_GERIR");
   const [items, setItems] = useState([]);
   const [total, setTotal] = useState(0);
   const [page, setPage] = useState(0);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [feedback, setFeedback] = useState(null);
-  const [search, setSearch] = useState("");
+  const [params] = useSearchParams();
+  const busca = params.get("q") || "";
+  const [search, setSearch] = useState(busca);
   const [modalOpen, setModalOpen] = useState(false);
   const [editItem, setEditItem] = useState(null);
   const [form, setForm] = useState(EMPTY_FORM);
@@ -43,13 +50,13 @@ export function ResponsaveisPage() {
   const [erros, setErros] = useState({});
   const { cepLoading, handleCepBlur: cepLookup } = useCepLookup(setForm);
 
-  const load = useCallback(async (p = 0) => {
+  const load = useCallback(async (p = 0, termo = search) => {
     setLoading(true);
     setError("");
     try {
-      const params = new URLSearchParams({ page: p, size: PAGE_SIZE });
-      if (search) params.set("q", search);
-      const data = await api.get(`/responsaveis?${params}`);
+      const query = new URLSearchParams({ page: p, size: PAGE_SIZE });
+      if (termo.trim()) query.set("q", termo.trim());
+      const data = await api.get(`/responsaveis?${query}`);
       setItems(data?.content || data || []);
       setTotal(data?.totalElements ?? (data?.content ?? data ?? []).length);
       setPage(p);
@@ -60,9 +67,12 @@ export function ResponsaveisPage() {
     }
   }, [search]);
 
-  useEffect(() => { load(0); }, []);
+  // Chega da busca do topo com ?q=; muda sem desmontar a tela.
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  useEffect(() => { setSearch(busca); load(0, busca); }, [busca]);
 
   const openNew = () => {
+    setErros({});
     setEditItem(null);
     setForm(EMPTY_FORM);
     setActiveTab("pessoal");
@@ -70,6 +80,7 @@ export function ResponsaveisPage() {
   };
 
   const openEdit = (item) => {
+    setErros({});
     setEditItem(item);
     setForm({
       nome: item.nome || "",
@@ -133,6 +144,7 @@ export function ResponsaveisPage() {
         await api.post("/responsaveis", payload);
       }
       setModalOpen(false);
+      setFeedback({ tipo: "sucesso", mensagem: "Responsável salvo." });
       load(page);
     } catch (err) {
       setFeedback({ tipo: "erro", mensagem: err.message });
@@ -152,12 +164,17 @@ export function ResponsaveisPage() {
     }
   };
 
-  const handleFotoChange = (e) => {
-    const file = e.target.files[0];
-    if (!file) return;
-    const reader = new FileReader();
-    reader.onload = (ev) => setForm((prev) => ({ ...prev, foto: ev.target.result }));
-    reader.readAsDataURL(file);
+  const handleFotoChange = async (e) => {
+    const arquivo = e.target.files[0];
+    // Sem limpar, escolher o mesmo arquivo de novo não dispara o evento.
+    e.target.value = "";
+    if (!arquivo) return;
+    try {
+      const foto = await lerFoto(arquivo);
+      setForm((prev) => ({ ...prev, foto }));
+    } catch (err) {
+      setFeedback({ tipo: "erro", mensagem: err.message });
+    }
   };
 
   const totalPages = Math.ceil(total / PAGE_SIZE);
@@ -187,10 +204,12 @@ export function ResponsaveisPage() {
           <h1 className="page-title">Responsáveis</h1>
           <p className="page-subtitle">Cadastro e gerenciamento de responsáveis</p>
         </div>
+        {podeGerir && (
         <button className="btn btn-brand" onClick={openNew}>
           <Icon name="Plus" size={14} />
           Novo Responsável
         </button>
+        )}
       </div>
 
       <div className="card">
@@ -209,7 +228,7 @@ export function ResponsaveisPage() {
               <Icon name="Search" size={14} />
               Buscar
             </button>
-            <button className="btn btn-secondary" onClick={() => { setSearch(""); load(0); }}>
+            <button className="btn btn-secondary" onClick={() => { setSearch(""); load(0, ""); }}>
               Limpar
             </button>
           </div>
@@ -275,12 +294,14 @@ export function ResponsaveisPage() {
                   </td>
                   <td>
                     <div className="td-actions">
-                      <button className="btn btn-ghost btn-sm" onClick={() => openEdit(item)} title="Editar" aria-label="Editar">
-                        <Icon name="Edit" size={13} />
+                      <button className="btn btn-ghost btn-sm" onClick={() => openEdit(item)} title={podeGerir ? "Editar" : "Ver cadastro"} aria-label={podeGerir ? "Editar" : "Ver cadastro"}>
+                        <Icon name={podeGerir ? "Edit" : "Eye"} size={13} />
                       </button>
+                      {podeGerir && (
                       <button className="btn btn-ghost btn-sm text-danger" onClick={() => setDeleteId(item.id)} title="Excluir" aria-label="Excluir">
                         <Icon name="Trash" size={13} />
                       </button>
+                      )}
                     </div>
                   </td>
                 </tr>
@@ -301,14 +322,18 @@ export function ResponsaveisPage() {
       <Modal
         isOpen={modalOpen}
         onClose={() => setModalOpen(false)}
-        title={editItem ? "Editar Responsável" : "Novo Responsável"}
+        title={!podeGerir ? "Cadastro" : editItem ? "Editar Responsável" : "Novo Responsável"}
         size="lg"
         footer={
           <>
-            <button className="btn btn-secondary" onClick={() => setModalOpen(false)}>Cancelar</button>
-            <button className="btn btn-brand" onClick={save} disabled={saving}>
-              {saving ? "Salvando..." : "Salvar"}
+            <button className="btn btn-secondary" onClick={() => setModalOpen(false)}>
+              {podeGerir ? "Cancelar" : "Fechar"}
             </button>
+            {podeGerir && (
+              <button className="btn btn-brand" onClick={save} disabled={saving}>
+                {saving ? "Salvando..." : "Salvar"}
+              </button>
+            )}
           </>
         }
       >
@@ -324,7 +349,7 @@ export function ResponsaveisPage() {
               </button>
             ))}
           </div>
-          <div className="tab-content">
+          <fieldset className="tab-content so-leitura" disabled={!podeGerir}>
             {/* Dados Pessoais */}
             {activeTab === "pessoal" && (
               <div className="form-grid">
@@ -609,7 +634,7 @@ export function ResponsaveisPage() {
                 </div>
               </div>
             )}
-          </div>
+          </fieldset>
         </div>
       </Modal>
 

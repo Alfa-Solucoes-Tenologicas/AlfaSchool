@@ -34,4 +34,9 @@ public interface AccPainelRepository extends JpaRepository<AccPainel, UUID> {
      */
     @Query("select p from AccPainel p where p.slug = :slug and p.deleted = false and p.ativo = true")
     List<AccPainel> findAtivosPorSlug(@Param("slug") String slug);
+
+    @Query("select p from AccPainel p where p.tenantId = :tenantId and p.deleted = false "
+         + "and (lower(p.nome) like lower(concat('%', :q, '%')) or p.slug like lower(concat('%', :q, '%'))) "
+         + "order by p.nome")
+    Page<AccPainel> buscar(@Param("tenantId") UUID tenantId, @Param("q") String q, Pageable pageable);
 }

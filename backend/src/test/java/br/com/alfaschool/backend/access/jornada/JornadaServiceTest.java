@@ -64,8 +64,15 @@ class JornadaServiceTest {
         // os testes de apuracao aqui nao consultam nome.
         var alunoRepository = mock(
                 br.com.alfaschool.backend.infrastructure.persistence.repository.AlunoRepository.class);
+        // Todo aluno dos testes e' desta escola; a recusa de id alheio e' do TenantReferencia.
+        when(alunoRepository.findById(any())).thenAnswer(i -> {
+            var a = new br.com.alfaschool.backend.domain.aluno.Aluno();
+            a.setTenantId(TENANT);
+            return Optional.of(a);
+        });
         service = new JornadaService(jornadaRepository, jornadaDiaRepository, alunoJornadaRepository,
-                excecaoRepository, matriculaRepository, alunoRepository);
+                excecaoRepository, matriculaRepository, alunoRepository,
+                org.mockito.Mockito.mock(br.com.alfaschool.backend.application.access.shared.NomesJdbc.class));
 
         when(excecaoRepository.findByTenantIdAndAlunoIdAndDataAndDeletedFalse(any(), any(), any()))
                 .thenReturn(Optional.empty());

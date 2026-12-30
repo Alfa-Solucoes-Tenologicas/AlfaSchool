@@ -2,9 +2,12 @@ package br.com.alfaschool.backend.application.dispositivo;
 
 import br.com.alfaschool.backend.application.dispositivo.dto.DispositivoRequest;
 import br.com.alfaschool.backend.application.dispositivo.dto.DispositivoResponse;
+import br.com.alfaschool.backend.domain.access.estrutura.AccPortaria;
 import br.com.alfaschool.backend.domain.dispositivo.Dispositivo;
+import br.com.alfaschool.backend.infrastructure.persistence.repository.AccPortariaRepository;
 import br.com.alfaschool.backend.infrastructure.persistence.repository.DispositivoRepository;
 import br.com.alfaschool.backend.security.filter.TenantContext;
+import br.com.alfaschool.backend.shared.TenantReferencia;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.http.HttpStatus;
@@ -20,7 +23,11 @@ public class DispositivoService {
 
     private final DispositivoRepository dispositivoRepository;
 
-    public DispositivoService(DispositivoRepository dispositivoRepository) {
+    private final AccPortariaRepository portariaRepository;
+
+    public DispositivoService(DispositivoRepository dispositivoRepository,
+                              AccPortariaRepository portariaRepository) {
+        this.portariaRepository = portariaRepository;
         this.dispositivoRepository = dispositivoRepository;
     }
 
@@ -92,13 +99,24 @@ public class DispositivoService {
 
     private void applyRequest(Dispositivo dispositivo, DispositivoRequest request) {
         dispositivo.setNome(request.nome());
-        dispositivo.setTipo(request.tipo() != null ? request.tipo() : "catraca");
-        dispositivo.setFabricante(request.fabricante());
+        // A tela de leitores nao manda tipo, fabricante nem token: ausente na
+        // edicao significa "nao mexa". Sobrescrever com nulo apagava o token
+        // do equipamento toda vez que alguem corrigia o nome dele.
+        if (request.tipo() != null) {
+            dispositivo.setTipo(request.tipo());
+        }
+        if (request.fabricante() != null) {
+            dispositivo.setFabricante(request.fabricante());
+        }
         dispositivo.setModelo(request.modelo());
         dispositivo.setIp(request.ip());
         dispositivo.setPorta(request.porta() != null ? request.porta() : 80);
         dispositivo.setSerial(request.serial());
-        dispositivo.setApiToken(request.apiToken());
+        if (request.apiToken() != null) {
+            dispositivo.setApiToken(request.apiToken());
+        }
+        AccPortaria portaria = TenantReferencia.exigir(portariaRepository, request.portariaId(),
+                "Portaria não encontrada nesta escola");
         dispositivo.setPortariaId(request.portariaId());
         // Os defaults da entidade valem quando o campo nao vem: um leitor
         // sem funcao ou sem sentido nao serve para a fila nem para a
@@ -112,7 +130,12 @@ public class DispositivoService {
         if (request.modoSync() != null) {
             dispositivo.setModoSync(request.modoSync());
         }
-        dispositivo.setUnitId(request.unitId());
+        // O leitor esta' onde a portaria esta'.
+        if (portaria != null) {
+            dispositivo.setUnitId(portaria.getUnitId());
+        } else if (request.unitId() != null) {
+            dispositivo.setUnitId(request.unitId());
+        }
         if (request.ativo() != null) {
             dispositivo.setAtivo(request.ativo());
         }

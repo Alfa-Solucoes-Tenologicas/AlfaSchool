@@ -16,10 +16,11 @@ public record CursoRequest(
     @Size(max = 20, message = "Modalidade deve ter no máximo 20 caracteres") String modalidade,
     @Size(max = 30, message = "Nível deve ter no máximo 30 caracteres") String nivel,
     @Size(max = 30, message = "Tipo deve ter no máximo 30 caracteres") String tipo,
-    Integer duracaoMeses,
-    Integer idadeMinima,
-    Integer idadeMaxima,
-    BigDecimal precoBase,
+    @Min(value = 1, message = "Duração deve ser de pelo menos 1 mês") Integer duracaoMeses,
+    @Min(value = 0, message = "Idade mínima não pode ser negativa") Integer idadeMinima,
+    @Min(value = 0, message = "Idade máxima não pode ser negativa") Integer idadeMaxima,
+    @DecimalMin(value = "0.0", message = "Preço base não pode ser negativo")
+    @DecimalMax(value = "99999999.99", message = "Preço base acima do limite") BigDecimal precoBase,
     @DecimalMin(value = "0.0", message = "Nota mínima não pode ser negativa")
     @DecimalMax(value = "10.0", message = "Nota mínima não pode passar de 10") BigDecimal notaMinimaAprovacao,
     @DecimalMin(value = "0.0", message = "Frequência mínima não pode ser negativa")

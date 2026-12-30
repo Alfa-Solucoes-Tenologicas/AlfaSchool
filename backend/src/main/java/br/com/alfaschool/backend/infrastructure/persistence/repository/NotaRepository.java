@@ -39,4 +39,16 @@ public interface NotaRepository extends JpaRepository<Nota, UUID> {
            "AND n.avaliacaoId IN (SELECT a.id FROM Avaliacao a WHERE a.disciplinaId = :disciplinaId AND a.deleted = false) " +
            "AND n.deleted = false")
     List<Nota> findByMatriculaAndDisciplina(@Param("tenantId") UUID tenantId, @Param("matriculaId") UUID matriculaId, @Param("disciplinaId") UUID disciplinaId);
+
+    interface ContagemPorAvaliacao {
+        UUID getAvaliacaoId();
+        long getTotal();
+    }
+
+    /** Quantos alunos ja' tem nota em cada avaliacao da lista. */
+    @Query("SELECT n.avaliacaoId AS avaliacaoId, COUNT(n) AS total FROM Nota n "
+         + "WHERE n.tenantId = :tenantId AND n.avaliacaoId IN :avaliacaoIds AND n.notaFinal IS NOT NULL "
+         + "AND n.deleted = false GROUP BY n.avaliacaoId")
+    List<ContagemPorAvaliacao> contarPorAvaliacao(@Param("tenantId") UUID tenantId,
+                                                  @Param("avaliacaoIds") List<UUID> avaliacaoIds);
 }

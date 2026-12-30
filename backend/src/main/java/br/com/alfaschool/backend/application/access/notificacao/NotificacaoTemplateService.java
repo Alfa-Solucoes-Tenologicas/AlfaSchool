@@ -47,6 +47,10 @@ public class NotificacaoTemplateService {
     public NotificacaoTemplateResponse criar(NotificacaoTemplateRequest request) {
         UUID tenantId = tenantObrigatorio();
         validarCorpo(request.corpo());
+        // Dois modelos ativos para o mesmo aviso e canal: sairia um deles, ao acaso.
+        if (!Boolean.FALSE.equals(request.ativo()) && jaExisteAtivo(tenantId, request, null)) {
+            throw duplicado();
+        }
         AccNotificacaoTemplate template = new AccNotificacaoTemplate();
         template.setTenantId(tenantId);
         aplicar(template, request);
@@ -57,8 +61,22 @@ public class NotificacaoTemplateService {
     public NotificacaoTemplateResponse atualizar(UUID id, NotificacaoTemplateRequest request) {
         AccNotificacaoTemplate template = carregar(id);
         validarCorpo(request.corpo());
+        if (!Boolean.FALSE.equals(request.ativo()) && jaExisteAtivo(template.getTenantId(), request, id)) {
+            throw duplicado();
+        }
         aplicar(template, request);
         return NotificacaoTemplateResponse.from(templateRepository.save(template));
+    }
+
+    private boolean jaExisteAtivo(UUID tenantId, NotificacaoTemplateRequest request, UUID proprio) {
+        return templateRepository.findByTenantIdAndDeletedFalseOrderByEventoAscCanalAsc(tenantId).stream()
+                .anyMatch(t -> t.isAtivo() && t.getEvento() == request.evento() && t.getCanal() == request.canal()
+                        && !t.getId().equals(proprio));
+    }
+
+    private static ResponseStatusException duplicado() {
+        return new ResponseStatusException(HttpStatus.CONFLICT,
+                "Já existe um modelo ativo para este aviso e canal. Edite o que existe ou desative-o antes");
     }
 
     @Transactional
@@ -132,13 +150,20 @@ public class NotificacaoTemplateService {
     }
 
     private Map<String, String> exemplo() {
-        return Map.of(
-                "aluno", "Maria Silva",
-                "hora", "07:42",
-                "unidade", "Unidade Centro",
-                "data", "18/09/2026",
-                "destinatario", "Responsável",
-                "pessoa", "João Souza");
+        // So' o que os avisos preenchem de verdade: prometer outra variavel aqui
+        // faria a previa sair bonita e a mensagem real chegar com buraco.
+        return Map.ofEntries(
+                Map.entry("aluno", "Maria Silva"),
+                Map.entry("hora", "07:42"),
+                Map.entry("data", "18/09/2026"),
+                Map.entry("destinatario", "Responsável"),
+                Map.entry("responsavel", "Responsável"),
+                Map.entry("pessoa", "João Souza"),
+                Map.entry("motivo", "Horário de saída encerrado"),
+                Map.entry("ordemChegada", "3"),
+                Map.entry("tipo", "Retirada não autorizada"),
+                Map.entry("gravidade", "Alta"),
+                Map.entry("descricao", "Pessoa sem autorização tentou retirar o aluno"));
     }
 
     private void aplicar(AccNotificacaoTemplate template, NotificacaoTemplateRequest request) {

@@ -103,6 +103,13 @@ public class AccRetirada extends BaseEntity {
     @Column(name = "observacao", columnDefinition = "TEXT")
     private String observacao;
 
+    /** Quem levou, quando a pessoa nao tem cadastro. Nulo com pessoaAutorizadaId. */
+    @Column(name = "retirado_por_nome", length = 160)
+    private String retiradoPorNome;
+
+    @Column(name = "retirado_por_documento", length = 40)
+    private String retiradoPorDocumento;
+
     /**
      * Tempo de espera do responsavel: da chegada ate a entrega. Enquanto a
      * crianca nao foi entregue o relogio continua correndo, por isso o
@@ -167,4 +174,10 @@ public class AccRetirada extends BaseEntity {
     public void setRetiradaManual(boolean v) { this.retiradaManual = v; }
     public String getObservacao() { return observacao; }
     public void setObservacao(String v) { this.observacao = v; }
+
+    public String getRetiradoPorNome() { return retiradoPorNome; }
+    public void setRetiradoPorNome(String v) { this.retiradoPorNome = v; }
+
+    public String getRetiradoPorDocumento() { return retiradoPorDocumento; }
+    public void setRetiradoPorDocumento(String v) { this.retiradoPorDocumento = v; }
 }

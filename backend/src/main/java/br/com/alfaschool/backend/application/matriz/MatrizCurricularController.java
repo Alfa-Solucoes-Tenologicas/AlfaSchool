@@ -35,6 +35,13 @@ public class MatrizCurricularController {
                 .body(ApiResponse.of(201, "Disciplina vinculada ao curso", matrizService.create(request)));
     }
 
+    @PutMapping("/{id}")
+    @PreAuthorize("isAuthenticated() and hasAuthority('PERM_CURSOS_GERIR')")
+    public ResponseEntity<ApiResponse<MatrizResponse>> update(@PathVariable UUID id,
+                                                              @Valid @RequestBody MatrizRequest request) {
+        return ResponseEntity.ok(ApiResponse.of(200, "Matriz atualizada", matrizService.update(id, request)));
+    }
+
     @DeleteMapping("/{id}")
     @PreAuthorize("isAuthenticated() and hasAuthority('PERM_CURSOS_GERIR')")
     public ResponseEntity<ApiResponse<Void>> delete(@PathVariable UUID id) {

@@ -16,7 +16,7 @@ public interface DisciplinaRepository extends JpaRepository<Disciplina, UUID> {
 
     Page<Disciplina> findByTenantIdAndDeletedFalse(UUID tenantId, Pageable pageable);
 
-    @Query("SELECT d FROM Disciplina d WHERE d.tenantId = :tenantId AND d.deleted = false AND LOWER(d.nome) LIKE LOWER(CONCAT('%',:q,'%'))")
+    @Query("SELECT d FROM Disciplina d WHERE d.tenantId = :tenantId AND d.deleted = false AND (LOWER(d.nome) LIKE LOWER(CONCAT('%',:q,'%')) OR LOWER(d.codigo) LIKE LOWER(CONCAT('%',:q,'%')))")
     Page<Disciplina> search(@Param("tenantId") UUID tenantId, @Param("q") String q, Pageable pageable);
 
     List<Disciplina> findByTenantIdAndDeletedFalseAndAtivaTrue(UUID tenantId);
@@ -27,4 +27,5 @@ public interface DisciplinaRepository extends JpaRepository<Disciplina, UUID> {
     List<Disciplina> findByTenantIdAndCursoIdAndAtivaAndDeletedFalse(UUID tenantId, UUID cursoId, boolean ativa);
     List<Disciplina> findByTenantIdAndCursoIdAndDeletedFalse(UUID tenantId, UUID cursoId);
 
+    boolean existsByTenantIdAndCursoIdAndDeletedFalse(UUID tenantId, UUID cursoId);
 }

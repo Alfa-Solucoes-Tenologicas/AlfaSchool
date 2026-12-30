@@ -31,11 +31,10 @@ public class ZonaService {
         this.unitRepository = unitRepository;
     }
 
-    public Page<ZonaResponse> list(UUID unitId, Pageable pageable) {
+    public Page<ZonaResponse> list(UUID unitId, String q, Pageable pageable) {
         UUID tenantId = tenantObrigatorio();
-        Page<AccZona> pagina = unitId != null
-                ? zonaRepository.findByTenantIdAndUnitIdAndDeletedFalse(tenantId, unitId, pageable)
-                : zonaRepository.findByTenantIdAndDeletedFalse(tenantId, pageable);
+        Page<AccZona> pagina = zonaRepository.buscar(
+                tenantId, unitId, q == null || q.isBlank() ? null : q.trim(), pageable);
         return pagina.map(ZonaResponse::from);
     }
 

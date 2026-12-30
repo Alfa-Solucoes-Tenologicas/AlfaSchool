@@ -71,11 +71,12 @@ public class PainelController {
     @PreAuthorize("isAuthenticated() and @moduloGuard.has('ACCESS') "
             + "and hasAuthority('PERM_ACESSO_PAINEL_VER')")
     public ResponseEntity<ApiResponse<Page<PainelResponse>>> listar(
+            @RequestParam(required = false) String q,
             @RequestParam(defaultValue = "0") int page,
             @RequestParam(defaultValue = "20") int size) {
         Pageable pageable = Paginacao.de(page, size);
         return ResponseEntity.ok(ApiResponse.of(200, "Paineis listados com sucesso",
-                painelService.listar(pageable)));
+                painelService.listar(q, pageable)));
     }
 
     @GetMapping("/{id}")

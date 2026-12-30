@@ -30,13 +30,16 @@ public interface AccAlunoJornadaRepository extends JpaRepository<AccAlunoJornada
         "select v from AccAlunoJornada v where v.tenantId = :tenantId and v.deleted = false "
       + "and (:alunoId is null or v.alunoId = :alunoId) "
       + "and (:jornadaId is null or v.jornadaId = :jornadaId) "
-      + "and (:semFiltroDeTurma = true or v.alunoId in :alunosDaTurma)")
+      + "and (:semFiltroDeTurma = true or v.alunoId in :alunosDaTurma) "
+      + "and (:q is null or exists (select 1 from Aluno a where a.id = v.alunoId and a.tenantId = :tenantId "
+      + "     and lower(a.nome) like lower(concat('%', :q, '%'))))")
     Page<AccAlunoJornada> buscarVinculos(
             @org.springframework.data.repository.query.Param("tenantId") UUID tenantId,
             @org.springframework.data.repository.query.Param("alunoId") UUID alunoId,
             @org.springframework.data.repository.query.Param("jornadaId") UUID jornadaId,
             @org.springframework.data.repository.query.Param("semFiltroDeTurma") boolean semFiltroDeTurma,
             @org.springframework.data.repository.query.Param("alunosDaTurma") java.util.List<UUID> alunosDaTurma,
+            @org.springframework.data.repository.query.Param("q") String q,
             Pageable pageable);
 
     List<AccAlunoJornada> findByTenantIdAndAlunoIdAndDeletedFalseOrderByVigenciaInicioDesc(UUID tenantId, UUID alunoId);

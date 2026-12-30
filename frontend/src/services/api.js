@@ -1,29 +1,34 @@
+import { encerrarSessao, lerToken, renovarSessao } from "./sessao";
+
 const API_BASE = "/api/v1";
 
-async function request(endpoint, options = {}) {
-  const token = localStorage.getItem("alfaschool_token");
-
-  const headers = {
-    "Content-Type": "application/json",
-    ...(options.headers || {}),
-  };
-
-  if (token) {
-    headers["Authorization"] = `Bearer ${token}`;
-  }
-
-  const url = endpoint.startsWith("http") ? endpoint : `${API_BASE}${endpoint}`;
-
-  const res = await fetch(url, {
+function enviar(url, options, token) {
+  return fetch(url, {
     ...options,
-    headers,
+    headers: {
+      "Content-Type": "application/json",
+      ...(options.headers || {}),
+      ...(token ? { Authorization: `Bearer ${token}` } : {}),
+    },
+  }).catch(() => {
+    // O fetch rejeita com "Failed to fetch", em inglês e sem dizer nada.
+    const erro = new Error("Sem conexão com o servidor. Verifique a internet e tente de novo.");
+    erro.status = 0;
+    throw erro;
   });
+}
 
+async function request(endpoint, options = {}) {
+  const url = endpoint.startsWith("http") ? endpoint : `${API_BASE}${endpoint}`;
+  const token = lerToken();
+
+  let res = await enviar(url, options, token);
   if (res.status === 401) {
-    localStorage.removeItem("alfaschool_token");
-    localStorage.removeItem("alfaschool_refresh_token");
-    localStorage.removeItem("alfaschool_user");
-    window.location.href = "/login";
+    const novo = await renovarSessao(token);
+    if (novo) res = await enviar(url, options, novo);
+  }
+  if (res.status === 401) {
+    encerrarSessao();
     throw new Error("Sessão expirada. Faça login novamente.");
   }
 
@@ -39,7 +44,9 @@ async function request(endpoint, options = {}) {
     const message =
       data?.message ||
       data?.error ||
-      `Erro ${res.status}: ${res.statusText}`;
+      (res.status >= 500
+        ? "O servidor não conseguiu responder agora. Tente de novo em instantes."
+        : `Erro ${res.status}: ${res.statusText}`);
     const error = new Error(message);
     error.status = res.status;
     throw error;

@@ -1,5 +1,9 @@
 package br.com.alfaschool.backend.application.diario;
 
+import br.com.alfaschool.backend.shared.TenantReferencia;
+import br.com.alfaschool.backend.infrastructure.persistence.repository.ProfessorRepository;
+import br.com.alfaschool.backend.infrastructure.persistence.repository.DisciplinaRepository;
+import br.com.alfaschool.backend.infrastructure.persistence.repository.TurmaRepository;
 import br.com.alfaschool.backend.application.diario.dto.ConteudoMinistradoRequest;
 import br.com.alfaschool.backend.application.diario.dto.ConteudoMinistradoResponse;
 import br.com.alfaschool.backend.domain.diario.ConteudoMinistrado;
@@ -20,8 +24,18 @@ public class ConteudoMinistradoService {
 
     private final ConteudoMinistradoRepository conteudoMinistradoRepository;
 
-    public ConteudoMinistradoService(ConteudoMinistradoRepository conteudoMinistradoRepository) {
+    private final TurmaRepository turmaRepository;
+    private final DisciplinaRepository disciplinaRepository;
+    private final ProfessorRepository professorRepository;
+
+    public ConteudoMinistradoService(ConteudoMinistradoRepository conteudoMinistradoRepository,
+                                     TurmaRepository turmaRepository,
+                                     DisciplinaRepository disciplinaRepository,
+                                     ProfessorRepository professorRepository) {
         this.conteudoMinistradoRepository = conteudoMinistradoRepository;
+        this.turmaRepository = turmaRepository;
+        this.disciplinaRepository = disciplinaRepository;
+        this.professorRepository = professorRepository;
     }
 
     public Page<ConteudoMinistradoResponse> list(UUID turmaId, UUID disciplinaId, Pageable pageable) {
@@ -74,13 +88,12 @@ public class ConteudoMinistradoService {
                 .filter(x -> tenantId.equals(x.getTenantId()) && !Boolean.TRUE.equals(x.getDeleted()))
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Conteúdo não encontrado"));
 
-        // Verificar duplicidade se a data mudou
-        if (!c.getData().equals(request.data())) {
-            if (conteudoMinistradoRepository.existsByTenantIdAndTurmaIdAndDisciplinaIdAndDataAndDeletedFalseAndIdNot(
-                    tenantId, request.turmaId(), request.disciplinaId(), request.data(), id)) {
-                throw new ResponseStatusException(HttpStatus.CONFLICT,
-                        "Já existe conteúdo registrado para esta disciplina nesta data");
-            }
+        // Sempre, e nao so' quando a data muda: trocar a turma ou a disciplina
+        // tambem pode cair em cima de um registro que ja' existe.
+        if (conteudoMinistradoRepository.existsByTenantIdAndTurmaIdAndDisciplinaIdAndDataAndDeletedFalseAndIdNot(
+                tenantId, request.turmaId(), request.disciplinaId(), request.data(), id)) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT,
+                    "Já existe conteúdo registrado para esta disciplina nesta data");
         }
 
         applyRequest(c, request);
@@ -98,11 +111,14 @@ public class ConteudoMinistradoService {
     }
 
     private void applyRequest(ConteudoMinistrado c, ConteudoMinistradoRequest request) {
+        TenantReferencia.exigir(turmaRepository, request.turmaId(), "Turma não encontrada nesta escola.");
+        TenantReferencia.exigir(disciplinaRepository, request.disciplinaId(), "Disciplina não encontrada nesta escola.");
+        TenantReferencia.exigir(professorRepository, request.professorId(), "Professor não encontrado nesta escola.");
         c.setTurmaId(request.turmaId());
         c.setDisciplinaId(request.disciplinaId());
         c.setProfessorId(request.professorId());
         c.setData(request.data());
-        c.setDescricao(request.descricao());
+        c.setDescricao(request.descricao().trim());
         c.setObjetivos(request.objetivos());
         c.setRecursos(request.recursos());
     }

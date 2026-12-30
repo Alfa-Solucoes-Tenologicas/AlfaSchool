@@ -1,4 +1,5 @@
 import { createContext, useContext, useState, useEffect, useCallback } from "react";
+import { EVENTO_SESSAO, encerrarSessao, gravarSessao, lerToken, lerUsuario, limparSessao } from "../services/sessao";
 
 const AuthContext = createContext(null);
 
@@ -26,9 +27,7 @@ export function AuthProvider({ children }) {
       // menu esconderia o Access inteiro (fail-closed) e a pessoa acharia
       // que perdeu acesso. Um novo login resolve, e custa menos que explicar.
       if (salvo && !Array.isArray(salvo.modulos)) {
-        localStorage.removeItem("alfaschool_token");
-        localStorage.removeItem("alfaschool_refresh_token");
-        localStorage.removeItem("alfaschool_user");
+        limparSessao();
         return null;
       }
       return salvo;
@@ -51,6 +50,16 @@ export function AuthProvider({ children }) {
     }
   }, []);
 
+  // A camada HTTP renova o token sozinha; o React precisa saber.
+  useEffect(() => {
+    const sincronizar = () => {
+      setToken(lerToken());
+      setUser(lerUsuario());
+    };
+    window.addEventListener(EVENTO_SESSAO, sincronizar);
+    return () => window.removeEventListener(EVENTO_SESSAO, sincronizar);
+  }, []);
+
   const login = useCallback(async (email, password, tenantId) => {
     setLoading(true);
     try {
@@ -68,19 +77,23 @@ export function AuthProvider({ children }) {
       try { data = raw ? JSON.parse(raw) : null; } catch { data = null; }
 
       if (!res.ok) {
-        throw new Error(data?.message || "Falha ao realizar login. Verifique suas credenciais.");
+        const erro = new Error(data?.message || "Falha ao realizar login. Verifique suas credenciais.");
+        // 409: a senha abre mais de uma escola; a tela oferece a escolha.
+        if (res.status === 409 && Array.isArray(data?.data)) erro.escolas = data.data;
+        throw erro;
       }
 
       const {
         accessToken, refreshToken, userId, tenantId: tid, roles,
-        permissoes, modulos, mustChangePassword,
+        permissoes, modulos, mustChangePassword, nome, escolaNome,
       } = data.data;
 
       const payload = decodeJwt(accessToken);
       const userObj = {
         id: userId || payload.sub,
-        nome: payload.nome || payload.name || email.split("@")[0],
-        email: payload.email || email,
+        nome: nome || email.split("@")[0],
+        email: data.data.email || email,
+        escolaNome: escolaNome || null,
         roles: roles || payload.roles || [],
         // Permissões efetivas: é com elas que o menu e as telas decidem o
         // que mostrar. Mudança de permissão só vale no próximo login —
@@ -95,9 +108,7 @@ export function AuthProvider({ children }) {
         mustChangePassword: mustChangePassword || false,
       };
 
-      localStorage.setItem("alfaschool_token", accessToken);
-      if (refreshToken) localStorage.setItem("alfaschool_refresh_token", refreshToken);
-      localStorage.setItem("alfaschool_user", JSON.stringify(userObj));
+      gravarSessao({ accessToken, refreshToken, usuario: userObj });
 
       setToken(accessToken);
       setUser(userObj);
@@ -109,12 +120,9 @@ export function AuthProvider({ children }) {
   }, []);
 
   const logout = useCallback(() => {
-    localStorage.removeItem("alfaschool_token");
-    localStorage.removeItem("alfaschool_refresh_token");
-    localStorage.removeItem("alfaschool_user");
     setToken(null);
     setUser(null);
-    window.location.href = "/login";
+    encerrarSessao();
   }, []);
 
   /**
@@ -139,10 +147,7 @@ export function AuthProvider({ children }) {
       // (usuário/rede recriados, deploy, etc.). Derruba a sessão e manda pro
       // login em vez de deixar a tela presa num erro que não se recupera.
       if (res.status === 401 || res.status === 403) {
-        localStorage.removeItem("alfaschool_token");
-        localStorage.removeItem("alfaschool_refresh_token");
-        localStorage.removeItem("alfaschool_user");
-        window.location.href = "/login";
+        encerrarSessao();
         throw new Error("Sessão expirada. Faça login novamente.");
       }
       throw new Error(data?.message || "Não foi possível entrar nesta rede.");
@@ -191,6 +196,7 @@ export function AuthProvider({ children }) {
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;
 }
 
+// eslint-disable-next-line react-refresh/only-export-components
 export function useAuth() {
   const ctx = useContext(AuthContext);
   if (!ctx) throw new Error("useAuth must be used inside AuthProvider");

@@ -1,3 +1,5 @@
+import { useEffect, useRef } from "react";
+import { createPortal } from "react-dom";
 import { Icon } from "../Icon";
 
 const ICONES = {
@@ -6,6 +8,8 @@ const ICONES = {
   erro: "XCircle",
   alerta: "AlertCircle",
 };
+
+const SUMIR_SUCESSO_MS = 6000;
 
 /**
  * Caixa de aviso fixa na tela (explicação de regra, alerta de bloqueio...).
@@ -26,11 +30,31 @@ export function Aviso({ tipo = "info", titulo, children, icone }) {
 /**
  * Mensagem de resultado de uma ação (salvou, falhou, endpoint indisponível).
  * `mensagem` vazia não renderiza nada.
+ *
+ * Com `onFechar` ela flutua acima de tudo. Antes ficava no topo da página, e
+ * o erro de salvar um formulário aparecia atrás do fundo escurecido do modal:
+ * a pessoa clicava em Salvar e, para ela, nada acontecia. Sem `onFechar` ela
+ * continua no lugar onde foi escrita (dentro de um modal, por exemplo).
+ *
+ * Sucesso some sozinho; erro fica até ser lido.
  */
 export function Feedback({ tipo = "info", mensagem, onFechar }) {
+  const fecharRef = useRef(onFechar);
+  useEffect(() => { fecharRef.current = onFechar; });
+
+  useEffect(() => {
+    if (!mensagem || tipo !== "sucesso") return undefined;
+    const t = setTimeout(() => fecharRef.current?.(), SUMIR_SUCESSO_MS);
+    return () => clearTimeout(t);
+  }, [mensagem, tipo]);
+
   if (!mensagem) return null;
-  return (
-    <div className={`ac-aviso ac-aviso-${tipo} ac-aviso-dismiss`} role="status">
+
+  const caixa = (
+    <div
+      className={`ac-aviso ac-aviso-${tipo} ac-aviso-dismiss ${onFechar ? "ac-aviso-flutuante" : ""}`}
+      role={tipo === "erro" ? "alert" : "status"}
+    >
       <Icon name={ICONES[tipo] || "Info"} size={16} className="ac-aviso-icone" />
       <div className="ac-aviso-texto">{mensagem}</div>
       {onFechar && (
@@ -40,4 +64,5 @@ export function Feedback({ tipo = "info", mensagem, onFechar }) {
       )}
     </div>
   );
+  return onFechar ? createPortal(caixa, document.body) : caixa;
 }

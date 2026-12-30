@@ -66,15 +66,18 @@ public class PortalPermanenciaJpa implements PortalPermanenciaPort {
         Instant saida = null;
         Integer permanencia = null;
         Integer previstos = null;
+        String status = null;
         if (!linhas.isEmpty()) {
             Tuple t = linhas.get(0);
             entrada = instante(t, "entrada");
             saida = instante(t, "saida");
             permanencia = inteiro(t, "permanencia");
             previstos = inteiro(t, "previstos");
+            status = texto(t, "status");
         }
 
-        boolean presenteAgora = entrada != null && saida == null;
+        // ABERTA = ha' entrada sem saida hoje, inclusive quem saiu e voltou.
+        boolean presenteAgora = "ABERTA".equals(status) && dia.equals(LocalDate.now(FUSO));
 
         // Com o aluno ainda dentro, o minutos_permanencia gravado esta
         // desatualizado: a familia quer ver o relogio correndo, nao o valor
@@ -84,7 +87,7 @@ public class PortalPermanenciaJpa implements PortalPermanenciaPort {
         // (500 ao abrir o "hoje" do proprio filho).
         Integer permanenciaAtual;
         if (presenteAgora) {
-            permanenciaAtual = (int) java.time.Duration.between(entrada, Instant.now()).toMinutes();
+            permanenciaAtual = minutosAteAgora(tenantId, alunoId, dia, entrada);
         } else {
             permanenciaAtual = permanencia;
         }
@@ -107,7 +110,9 @@ public class PortalPermanenciaJpa implements PortalPermanenciaPort {
                                p.primeira_entrada_em AS entrada,
                                p.ultima_saida_em     AS saida,
                                p.minutos_permanencia AS permanencia,
-                               p.minutos_previstos   AS previstos
+                               p.minutos_previstos   AS previstos,
+                               p.minutos_excedente   AS excedente,
+                               p.status              AS status
                         FROM acc_presencas p
                         WHERE p.tenant_id = :tenantId
                           AND p.aluno_id = :alunoId
@@ -123,6 +128,8 @@ public class PortalPermanenciaJpa implements PortalPermanenciaPort {
 
         List<PortalPermanenciaDia> saida = new ArrayList<>();
         for (Tuple t : linhas) {
+            // Dia inconsistente nao mostra tempo: o numero ainda vai ser corrigido.
+            boolean inconsistente = "INCONSISTENTE".equals(texto(t, "status"));
             Integer permanencia = inteiro(t, "permanencia");
             Integer previstos = inteiro(t, "previstos");
             Double percentual = (previstos != null && previstos > 0 && permanencia != null)
@@ -130,7 +137,8 @@ public class PortalPermanenciaJpa implements PortalPermanenciaPort {
                     : null;
             saida.add(new PortalPermanenciaDia(
                     data(t, "dia"), instante(t, "entrada"), instante(t, "saida"),
-                    permanencia, previstos, percentual));
+                    inconsistente ? null : permanencia, previstos, inconsistente ? null : percentual,
+                    inconsistente ? null : inteiro(t, "excedente"), texto(t, "status")));
         }
         return saida;
     }
@@ -164,6 +172,37 @@ public class PortalPermanenciaJpa implements PortalPermanenciaPort {
         return saida;
     }
 
+    /** Soma os pares do dia; o par aberto conta ate' agora. Quem saiu e voltou nao soma o intervalo fora. */
+    private Integer minutosAteAgora(UUID tenantId, UUID alunoId, LocalDate dia, Instant entrada) {
+        List<Tuple> pares = entityManager.createNativeQuery("""
+                        SELECT pp.entrada_em AS entrada, pp.saida_em AS saida
+                        FROM acc_presenca_pares pp
+                        JOIN acc_presencas p ON p.id = pp.presenca_id AND p.deleted = FALSE
+                        WHERE p.tenant_id = :tenantId
+                          AND p.aluno_id = :alunoId
+                          AND p.data = :dia
+                        """, Tuple.class)
+                .setParameter("tenantId", tenantId.toString())
+                .setParameter("alunoId", alunoId.toString())
+                .setParameter("dia", dia.toString())
+                .getResultList();
+        long minutos = 0;
+        boolean somou = false;
+        for (Tuple par : pares) {
+            Instant de = instante(par, "entrada");
+            if (de == null) {
+                continue;
+            }
+            Instant ate = instante(par, "saida");
+            minutos += java.time.Duration.between(de, ate == null ? Instant.now() : ate).toMinutes();
+            somou = true;
+        }
+        if (somou) {
+            return (int) minutos;
+        }
+        return entrada == null ? null : (int) java.time.Duration.between(entrada, Instant.now()).toMinutes();
+    }
+
     private String nomeDoAluno(UUID tenantId, UUID alunoId) {
         List<?> r = entityManager.createNativeQuery(
                         "SELECT a.nome FROM alunos a WHERE a.tenant_id = :tenantId AND a.id = :alunoId")
@@ -185,7 +224,7 @@ public class PortalPermanenciaJpa implements PortalPermanenciaPort {
             return i;
         }
         if (v instanceof java.time.LocalDateTime ldt) {
-            return ldt.atZone(FUSO).toInstant();
+            return ldt.toInstant(java.time.ZoneOffset.UTC); // a base grava em UTC
         }
         return null;
     }

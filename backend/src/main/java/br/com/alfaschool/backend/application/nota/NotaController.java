@@ -1,5 +1,6 @@
 package br.com.alfaschool.backend.application.nota;
 
+import br.com.alfaschool.backend.application.nota.dto.NotaLoteRequest;
 import br.com.alfaschool.backend.application.nota.dto.NotaRequest;
 import br.com.alfaschool.backend.application.nota.dto.NotaResponse;
 import br.com.alfaschool.backend.shared.response.ApiResponse;
@@ -46,6 +47,13 @@ public class NotaController {
     public ResponseEntity<ApiResponse<NotaResponse>> lancar(@Valid @RequestBody NotaRequest request) {
         return ResponseEntity.status(HttpStatus.CREATED)
                 .body(ApiResponse.of(201, "Nota lançada", notaService.lancar(request)));
+    }
+
+    /** Notas da turma inteira numa avaliacao. Tudo ou nada. */
+    @PostMapping("/lote")
+    @PreAuthorize("isAuthenticated() and hasAuthority('PERM_NOTAS_LANCAR')")
+    public ResponseEntity<ApiResponse<List<NotaResponse>>> lancarLote(@Valid @RequestBody NotaLoteRequest request) {
+        return ResponseEntity.ok(ApiResponse.of(200, "Notas lançadas", notaService.lancarLote(request)));
     }
 
     @PatchMapping("/{id}/recuperacao")

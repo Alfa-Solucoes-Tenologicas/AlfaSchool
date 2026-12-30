@@ -29,10 +29,13 @@ public class PessoaAutorizadaService {
     private final AccPessoaAutorizadaRepository pessoaRepository;
     private final ResponsavelRepository responsavelRepository;
     private final FotoUrlAssinada fotoUrlAssinada;
+    private final br.com.alfaschool.backend.application.access.biometria.FotoStorage fotoStorage;
 
     public PessoaAutorizadaService(AccPessoaAutorizadaRepository pessoaRepository,
                                    ResponsavelRepository responsavelRepository,
-                                   FotoUrlAssinada fotoUrlAssinada) {
+                                   FotoUrlAssinada fotoUrlAssinada,
+                                   br.com.alfaschool.backend.application.access.biometria.FotoStorage fotoStorage) {
+        this.fotoStorage = fotoStorage;
         this.pessoaRepository = pessoaRepository;
         this.responsavelRepository = responsavelRepository;
         this.fotoUrlAssinada = fotoUrlAssinada;
@@ -40,30 +43,21 @@ public class PessoaAutorizadaService {
 
     /**
      * O filtro por permissao existe porque a pergunta que a coordenacao faz
-     * na tela e' "quem pode retirar?", nao "quem esta cadastrado?". Ele e'
-     * aplicado sobre a pagina ja carregada de proposito: a lista de pessoas
-     * autorizadas de uma escola tem dezenas de linhas, nao milhares, e uma
-     * query por combinacao de tres booleanos nao paga o custo.
+     * na tela e' "quem pode retirar?", nao "quem esta cadastrado?". Vai na
+     * consulta: aplicado sobre a pagina pronta, escondia quem estava nas
+     * paginas seguintes e informava o total errado.
      */
     public Page<PessoaAutorizadaResponse> list(String q, String permissao, Pageable pageable) {
         UUID tenantId = ContextoAtual.tenantObrigatorio();
+        if (permissao != null && java.util.Set.of("RETIRAR", "PORTAL", "NOTIFICACAO").contains(permissao)) {
+            return pessoaRepository.buscarPorPermissao(tenantId, q == null || q.isBlank() ? null : q.trim(),
+                    permissao, pageable).map(p -> PessoaAutorizadaResponse.from(p, fotoUrlAssinada));
+        }
         Page<PessoaAutorizada> pagina = (q == null || q.isBlank())
                 ? pessoaRepository.findByTenantIdAndDeletedFalse(tenantId, pageable)
                 : pessoaRepository.search(tenantId, q.trim(), pageable);
 
-        Page<PessoaAutorizadaResponse> resposta = pagina.map(p -> PessoaAutorizadaResponse.from(p, fotoUrlAssinada));
-        if (permissao == null || permissao.isBlank()) {
-            return resposta;
-        }
-        java.util.function.Predicate<PessoaAutorizadaResponse> filtro = switch (permissao) {
-            case "RETIRAR" -> PessoaAutorizadaResponse::podeRetirar;
-            case "PORTAL" -> PessoaAutorizadaResponse::podeAcessarPortal;
-            case "NOTIFICACAO" -> PessoaAutorizadaResponse::recebeNotificacao;
-            default -> p -> true;
-        };
-        java.util.List<PessoaAutorizadaResponse> filtradas =
-                resposta.getContent().stream().filter(filtro).toList();
-        return new org.springframework.data.domain.PageImpl<>(filtradas, pageable, filtradas.size());
+        return pagina.map(p -> PessoaAutorizadaResponse.from(p, fotoUrlAssinada));
     }
 
     public PessoaAutorizadaResponse findById(UUID id) {
@@ -130,7 +124,7 @@ public class PessoaAutorizadaService {
         pessoa.setRg(request.rg());
         pessoa.setTelefone(request.telefone());
         pessoa.setEmail(request.email());
-        pessoa.setFotoKey(request.fotoKey());
+        aplicarFoto(pessoa, request.foto());
         pessoa.setObservacoes(request.observacoes());
 
         // As tres permissoes sao lidas SEPARADAMENTE do request. Nao derive
@@ -152,5 +146,27 @@ public class PessoaAutorizadaService {
     private PessoaAutorizada carregar(UUID id, UUID tenantId) {
         return pessoaRepository.findByIdAndTenantIdAndDeletedFalse(id, tenantId)
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Pessoa autorizada não encontrada"));
+    }
+
+    /** Mesma convencao da foto do aluno: nula nao mexe, em branco remove. */
+    private void aplicarFoto(PessoaAutorizada pessoa, String foto) {
+        if (foto == null) {
+            return;
+        }
+        String anterior = pessoa.getFotoKey();
+        String nova = null;
+        if (!foto.isBlank()) {
+            String base64 = foto.startsWith("data:") ? foto.substring(foto.indexOf(',') + 1) : foto;
+            try {
+                nova = fotoStorage.salvar(pessoa.getTenantId(),
+                        java.util.Base64.getDecoder().decode(base64.replaceAll("\\s", "")));
+            } catch (IllegalArgumentException e) {
+                throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Foto inválida. Use uma imagem JPG ou PNG");
+            }
+        }
+        pessoa.setFotoKey(nova);
+        if (anterior != null && !anterior.equals(nova)) {
+            fotoStorage.remover(anterior);
+        }
     }
 }

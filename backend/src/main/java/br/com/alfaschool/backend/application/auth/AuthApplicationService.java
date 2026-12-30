@@ -22,6 +22,7 @@ import org.springframework.web.server.ResponseStatusException;
 
 import java.time.Instant;
 import java.util.List;
+import java.util.Map;
 import java.util.UUID;
 
 import br.com.alfaschool.backend.security.permissao.SuperAdminGuard;
@@ -61,7 +62,7 @@ public class AuthApplicationService {
 
     @Transactional(noRollbackFor = ResponseStatusException.class)
     public AuthTokensResponse login(LoginRequest request, String ipAddress) {
-        UserAccount user = resolveUserForLogin(request);
+        UserAccount user = resolveUserForLogin(request, ipAddress);
 
         if (!user.isActive()) {
             throw new ResponseStatusException(HttpStatus.FORBIDDEN, "Usuário inativo");
@@ -92,16 +93,7 @@ public class AuthApplicationService {
 
         auditService.register(user.getTenantId(), user.getId(), "LOGIN_SUCCESS", "USER", user.getId(), ipAddress);
 
-        return new AuthTokensResponse(
-                accessToken,
-                refreshToken,
-                user.getId(),
-                user.getTenantId(),
-                roles,
-                permissoes,
-                moduloService.codigosVigentes(user.getTenantId()),
-                user.isMustChangePassword()
-        );
+        return sessao(user, accessToken, refreshToken, roles, permissoes);
     }
 
     // readOnly=true nao serve: o metodo le user.getRoles() (lazy) fora de
@@ -139,16 +131,57 @@ public class AuthApplicationService {
                 user.getId(), user.getTenantId(), user.getUnitId(), roles, permissoes);
         String newRefreshToken = jwtTokenProvider.generateRefreshToken(user.getId(), user.getTenantId());
 
+        return sessao(user, newAccessToken, newRefreshToken, roles, permissoes);
+    }
+
+    private AuthTokensResponse sessao(UserAccount user, String accessToken, String refreshToken,
+                                      List<String> roles, List<String> permissoes) {
         return new AuthTokensResponse(
-                newAccessToken,
-                newRefreshToken,
+                accessToken,
+                refreshToken,
                 user.getId(),
                 user.getTenantId(),
                 roles,
                 permissoes,
                 moduloService.codigosVigentes(user.getTenantId()),
-                user.isMustChangePassword()
+                user.isMustChangePassword(),
+                user.getName(),
+                user.getEmail(),
+                tenantRepository.findByTenantId(user.getTenantId()).map(Tenant::getName).orElse(null)
         );
+    }
+
+    /**
+     * A propria pessoa troca a senha dela.
+     *
+     * <p>Nao existia: usuario criado ou com senha redefinida por outra pessoa
+     * nascia com "deve trocar a senha", o login avisava, e nao havia rota nem
+     * tela para trocar — quem cadastrou continuava sabendo a senha para sempre.
+     *
+     * <p>Senha atual errada e' 400, e nao 401: 401 significa "sessao invalida" e
+     * o cliente derruba o login. Conta como tentativa falha para que uma sessao
+     * esquecida aberta nao sirva para adivinhar a senha por forca bruta.
+     */
+    @Transactional(noRollbackFor = ResponseStatusException.class)
+    public void alterarSenha(UUID userId, String senhaAtual, String novaSenha, String ipAddress) {
+        UserAccount user = userRepository.findById(userId)
+                .filter(it -> !Boolean.TRUE.equals(it.getDeleted()))
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Usuário não encontrado"));
+        if (user.isLocked()) {
+            throw new ResponseStatusException(HttpStatus.TOO_MANY_REQUESTS, "Conta bloqueada por tentativas inválidas");
+        }
+        if (!passwordEncoder.matches(senhaAtual, user.getPassword())) {
+            registerFailedAttempt(user, ipAddress);
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "A senha atual não confere.");
+        }
+        if (passwordEncoder.matches(novaSenha, user.getPassword())) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "A nova senha precisa ser diferente da atual.");
+        }
+        user.setPassword(passwordEncoder.encode(novaSenha));
+        user.setMustChangePassword(false);
+        user.setFailedAttempts(0);
+        userRepository.save(user);
+        auditService.register(user.getTenantId(), user.getId(), "USUARIO_SENHA_TROCADA", "USER", user.getId(), ipAddress);
     }
 
     /**
@@ -232,11 +265,13 @@ public class AuthApplicationService {
      * escola e quase sempre unico entre elas, isso resolve o caso real.
      *
      * <p>Quando o mesmo e-mail existe em MAIS DE UMA escola — a diretora
-     * que responde por duas unidades —, ai sim pedimos o tenant, porque
-     * escolher um por conta propria poderia logar a pessoa na escola
-     * errada. SUPER_ADMIN continua tendo precedencia.
+     * que responde por duas —, a senha desempata. Se ela abre mais de uma,
+     * devolvemos a lista para a pessoa escolher: decidir por conta propria
+     * poderia logar na escola errada. A lista so' sai com a senha certa, para
+     * nao revelar a um estranho em quais escolas aquele e-mail existe.
+     * SUPER_ADMIN continua tendo precedencia.
      */
-    private UserAccount resolveUserForLogin(LoginRequest request) {
+    private UserAccount resolveUserForLogin(LoginRequest request, String ipAddress) {
         if (request.tenantId() != null) {
             return userRepository.findByTenantIdAndEmailIgnoreCase(request.tenantId(), request.email())
                     .orElseGet(() -> findSuperAdminByEmail(request.email()).orElseThrow(this::credenciaisInvalidas));
@@ -255,8 +290,22 @@ public class AuthApplicationService {
             return candidatos.get(0);
         }
         if (candidatos.size() > 1) {
-            throw new ResponseStatusException(HttpStatus.CONFLICT,
-                    "Este e-mail está cadastrado em mais de uma escola. Informe qual escola deseja acessar.");
+            List<UserAccount> comEstaSenha = candidatos.stream()
+                    .filter(u -> u.isActive() && !u.isLocked())
+                    .filter(u -> passwordEncoder.matches(request.password(), u.getPassword()))
+                    .toList();
+            if (comEstaSenha.size() == 1) {
+                return comEstaSenha.get(0);
+            }
+            if (comEstaSenha.isEmpty()) {
+                candidatos.stream().filter(u -> !u.isLocked()).forEach(u -> registerFailedAttempt(u, ipAddress));
+                throw credenciaisInvalidas();
+            }
+            throw new EscolaAmbiguaException(comEstaSenha.stream()
+                    .map(u -> Map.of(
+                            "tenantId", u.getTenantId().toString(),
+                            "nome", tenantRepository.findByTenantId(u.getTenantId()).map(Tenant::getName).orElse("Escola")))
+                    .toList());
         }
         // Nenhum candidato: mesma mensagem de senha errada, para nao revelar
         // quais e-mails existem no sistema.

@@ -1,5 +1,5 @@
-import { useState, useEffect, useCallback, useMemo } from "react";
-import { accessApi, carregarAuxiliar, comoLista, qs } from "../../services/accessCadastrosApi";
+import { useState, useCallback, useMemo } from "react";
+import { accessApi, comoLista, qs } from "../../services/accessCadastrosApi";
 import { Modal } from "../../components/Modal";
 import { Icon } from "../../components/Icon";
 import { LinhasEstado } from "../../components/access/EstadoLista";
@@ -13,9 +13,13 @@ import {
   isoComDiferencaDeDias,
   calcularCarga,
 } from "../../utils/tempo";
+import { FiltroAluno } from "../../components/access/FiltroAluno";
+import { usePermissao } from "../../hooks/usePermissao";
 import "../../styles/accessCadastros.css";
 
-const AJUSTE_VAZIO = { entrada: "", saida: "", motivo: "" };
+const AJUSTE_VAZIO = { parId: "", entrada: "", saida: "", motivo: "" };
+const SITUACAO = { ABERTA: "Em aberto", FECHADA: "Apurado", AJUSTADA: "Ajustado à mão" };
+const horaOuVazio = (v) => (v ? formatarHora(v) : "");
 
 /**
  * "2026-09-19" + "07:30" -> instante ISO.
@@ -51,8 +55,9 @@ function excedente(dia) {
 }
 
 export function PermanenciaPage() {
-  const [alunos, setAlunos] = useState([]);
-  const [alunoId, setAlunoId] = useState("");
+  const { pode } = usePermissao();
+  const [aluno, setAluno] = useState(null);
+  const alunoId = aluno?.id || "";
   const [inicio, setInicio] = useState(isoComDiferencaDeDias(-30));
   const [fim, setFim] = useState(hojeIso());
 
@@ -70,9 +75,6 @@ export function PermanenciaPage() {
   const [erroAjuste, setErroAjuste] = useState("");
   const [feedback, setFeedback] = useState(null);
 
-  useEffect(() => {
-    carregarAuxiliar("/alunos?size=500").then(setAlunos);
-  }, []);
 
   const consultar = useCallback(async () => {
     if (!alunoId) {
@@ -113,11 +115,25 @@ export function PermanenciaPage() {
     };
   }, [dias]);
 
+  const podeAjustar = (dia) => pode("ACESSO_PERMANENCIA_AJUSTAR") && !dia.congelada;
+
+  // O dia pode ter mais de um par (saiu para a consulta e voltou). O ajuste
+  // vale para UM par: preencher com a primeira entrada e a última saída do dia
+  // esticava o primeiro par por cima dos outros e somava tempo a mais.
+  const camposDoPar = (par) => ({
+    parId: par?.id || "",
+    entrada: horaOuVazio(par?.entradaEm),
+    saida: horaOuVazio(par?.saidaEm),
+  });
+
   const abrirAjuste = (dia) => {
+    const pares = dia.pares || [];
+    const alvo = pares.find((p) => !p.saidaEm || !p.entradaEm) || pares[0];
     setAjuste({ dia });
     setFormAjuste({
-      entrada: formatarHora(dia.primeiraEntradaEm) === "—" ? "" : formatarHora(dia.primeiraEntradaEm),
-      saida: formatarHora(dia.ultimaSaidaEm) === "—" ? "" : formatarHora(dia.ultimaSaidaEm),
+      ...(alvo
+        ? camposDoPar(alvo)
+        : { parId: "", entrada: horaOuVazio(dia.primeiraEntradaEm), saida: horaOuVazio(dia.ultimaSaidaEm) }),
       motivo: "",
     });
     setErrosAjuste({});
@@ -128,6 +144,7 @@ export function PermanenciaPage() {
     const e = {};
     if (!formAjuste.entrada) e.entrada = "Informe o horário de entrada.";
     if (!formAjuste.saida) e.saida = "Informe o horário de saída.";
+    else if (formAjuste.entrada && formAjuste.saida <= formAjuste.entrada) e.saida = "A saída deve ser depois da entrada.";
     if (formAjuste.motivo.trim().length < 5)
       e.motivo = "Descreva o motivo do ajuste — ele fica registrado na auditoria.";
     setErrosAjuste(e);
@@ -139,11 +156,10 @@ export function PermanenciaPage() {
     // A API ajusta um PAR entrada/saida, nao o dia inteiro: sem o parId
     // ela criaria um par novo em vez de corrigir o existente. E os
     // horarios viajam como instante — "HH:MM" solto grava nulo.
-    const parExistente = (dia.pares || [])[0] || null;
     const corpo = {
       alunoId,
       data: dia.data,
-      parId: parExistente?.id ?? null,
+      parId: formAjuste.parId || null,
       entradaEm: instanteDoDia(dia.data, formAjuste.entrada),
       saidaEm: instanteDoDia(dia.data, formAjuste.saida),
       remover: false,
@@ -161,9 +177,9 @@ export function PermanenciaPage() {
   };
 
   const exportar = () => {
-    const aluno = dados?.alunoNome || alunos.find((a) => a.id === alunoId)?.nome || "aluno";
+    const nome = aluno?.nome || "aluno";
     exportarCsv(
-      `permanencia-${aluno.replace(/\s+/g, "-").toLowerCase()}`,
+      `permanencia-${nome.replace(/\s+/g, "-").toLowerCase()}`,
       [
         { key: "data", label: "Data", format: formatarData },
         { key: "entrada", label: "Entrada", format: formatarHora },
@@ -180,7 +196,7 @@ export function PermanenciaPage() {
         realizado: realizado(d) ?? "",
         contratado: contratado(d) ?? "",
         excedente: excedente(d) ?? "",
-        status: ehInconsistente(d) ? "INCONSISTENTE" : d.status || "OK",
+        status: ehInconsistente(d) ? "Inconsistente" : SITUACAO[d.status] || "Apurado",
       }))
     );
   };
@@ -196,16 +212,16 @@ export function PermanenciaPage() {
           <div>
             <strong>{formatarData(dia.data)}</strong>
             <div className="ac-meta">
-              {dados?.alunoNome || alunos.find((a) => a.id === alunoId)?.nome}
-              {dados?.turmaNome ? ` · ${dados.turmaNome}` : ""}
-              {dia.jornadaNome ? ` · ${dia.jornadaNome}` : ""}
+              {aluno?.nome}
             </div>
           </div>
           <div className="ac-linha-acoes">
             {incons && <span className="badge badge-danger">Inconsistente</span>}
-            <button className="btn btn-secondary btn-sm" onClick={() => abrirAjuste(dia)}>
-              <Icon name="Edit3" size={13} /> Ajuste manual
-            </button>
+            {podeAjustar(dia) && (
+              <button className="btn btn-secondary btn-sm" onClick={() => abrirAjuste(dia)}>
+                <Icon name="Edit3" size={13} /> Ajuste manual
+              </button>
+            )}
           </div>
         </div>
 
@@ -231,7 +247,7 @@ export function PermanenciaPage() {
         {incons ? (
           <div className="ac-faixa-excedente ac-faixa-inconsistente">
             <span>
-              <Icon name="AlertCircle" size={14} /> Dia inconsistente — {dia.motivoInconsistencia || "marcação faltando ou fora de ordem"}
+              <Icon name="AlertCircle" size={14} /> Dia inconsistente — {dia.observacao || "marcação faltando ou fora de ordem"}
             </span>
             <span>fora dos totais</span>
           </div>
@@ -269,24 +285,16 @@ export function PermanenciaPage() {
       <div className="card">
         <div className="card-body">
           <div className="filter-bar">
-            <div className="form-field" style={{ flex: 1 }}>
-              <label className="form-label required" htmlFor="permanencia-aluno-id">Aluno</label>
-              <select id="permanencia-aluno-id"
-                className={`form-select ${erroFiltro && !alunoId ? "error" : ""}`}
-                value={alunoId}
-                onChange={(e) => {
-                  setAlunoId(e.target.value);
-                  setErroFiltro("");
-                }}
-              >
-                <option value="">Selecione o aluno</option>
-                {alunos.map((a) => (
-                  <option key={a.id} value={a.id}>
-                    {a.nome}
-                  </option>
-                ))}
-              </select>
-            </div>
+            <FiltroAluno
+              aluno={aluno}
+              textoVazio="Escolher aluno"
+              onEscolher={(a) => {
+                setAluno(a);
+                setErroFiltro("");
+                setDados(null);
+                setConsultou(false);
+              }}
+            />
             <div className="form-field">
               <label className="form-label" htmlFor="permanencia-inicio">De</label>
               <input id="permanencia-inicio" className="form-input" type="date" value={inicio} onChange={(e) => setInicio(e.target.value)} />
@@ -307,6 +315,9 @@ export function PermanenciaPage() {
       </div>
 
       {erro && <Feedback tipo="erro" mensagem={erro} />}
+      {!carregando && dias.length >= 200 && (
+        <Aviso tipo="alerta">O extrato mostra até 200 dias por consulta. Reduza o período para ver os demais.</Aviso>
+      )}
 
       {!consultou && !carregando && (
         <Aviso tipo="info">
@@ -402,20 +413,24 @@ export function PermanenciaPage() {
                       </td>
                       <td>
                         {incons ? (
-                          <span className="badge badge-danger" title={dia.motivoInconsistencia || ""}>
+                          <span className="badge badge-danger" title={dia.observacao || ""}>
                             Inconsistente
                           </span>
                         ) : (
-                          <span className="badge badge-success">Apurado</span>
+                          <span className={`badge ${dia.status === "ABERTA" ? "badge-info" : "badge-success"}`}>{SITUACAO[dia.status] || "Apurado"}</span>
                         )}
                       </td>
                       <td onClick={(e) => e.stopPropagation()}>
-                        <button
-                          className={`btn btn-sm ${incons ? "btn-warning" : "btn-ghost"}`}
-                          onClick={() => abrirAjuste(dia)}
-                        >
-                          <Icon name="Edit3" size={13} /> {incons ? "Corrigir" : "Ajustar"}
-                        </button>
+                        {podeAjustar(dia) ? (
+                          <button
+                            className={`btn btn-sm ${incons ? "btn-warning" : "btn-ghost"}`}
+                            onClick={() => abrirAjuste(dia)}
+                          >
+                            <Icon name="Edit3" size={13} /> {incons ? "Corrigir" : "Ajustar"}
+                          </button>
+                        ) : (
+                          dia.congelada && <span className="ac-meta">Mês fechado</span>
+                        )}
                       </td>
                     </tr>
                   );
@@ -448,10 +463,33 @@ export function PermanenciaPage() {
         <Feedback tipo="erro" mensagem={erroAjuste} />
         {ajuste && (
           <div className="form-grid">
-            {ajuste.dia.motivoInconsistencia && (
+            {ajuste.dia.observacao && (
               <p className="ac-meta">
-                Motivo apontado pelo sistema: <strong>{ajuste.dia.motivoInconsistencia}</strong>
+                Motivo apontado pelo sistema: <strong>{ajuste.dia.observacao}</strong>
               </p>
+            )}
+            {(ajuste.dia.pares || []).length > 0 && (
+              <div className="form-field">
+                <label className="form-label" htmlFor="permanencia-par">Marcação a corrigir</label>
+                <select
+                  id="permanencia-par"
+                  className="form-select"
+                  value={formAjuste.parId}
+                  onChange={(e) =>
+                    setFormAjuste((p) => ({
+                      ...p,
+                      ...camposDoPar(ajuste.dia.pares.find((x) => x.id === e.target.value)),
+                    }))
+                  }
+                >
+                  {ajuste.dia.pares.map((p) => (
+                    <option key={p.id} value={p.id}>
+                      {formatarHora(p.entradaEm)} às {p.saidaEm ? formatarHora(p.saidaEm) : "sem saída"}
+                    </option>
+                  ))}
+                  <option value="">Acrescentar outra entrada e saída</option>
+                </select>
+              </div>
             )}
             <div className="form-grid-2">
               <div className="form-field">

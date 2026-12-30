@@ -4,6 +4,7 @@ import { Modal } from "../components/Modal";
 import { PermissoesUsuarioModal } from "../components/PermissoesUsuarioModal";
 import { Pagination } from "../components/Pagination";
 import { Icon } from "../components/Icon";
+import { usePermissao } from "../hooks/usePermissao";
 import { Feedback } from "../components/access/Feedback";
 
 const PAGE_SIZE = 20;
@@ -15,6 +16,8 @@ const EMPTY_FORM = {
 };
 
 export function UsuariosPage() {
+  const { pode } = usePermissao();
+  const podeGerir = pode("USUARIOS_GERIR");
   const [items, setItems] = useState([]);
   const [total, setTotal] = useState(0);
   const [page, setPage] = useState(0);
@@ -36,15 +39,15 @@ export function UsuariosPage() {
     api
       .get("/perfis")
       .then((r) => setPerfis(Array.isArray(r) ? r : r?.content || []))
-      .catch(() => setPerfis([]));
+      .catch((err) => setFeedback({ tipo: "erro", mensagem: `Não foi possível carregar os perfis: ${err.message}` }));
   }, []);
 
-  const load = useCallback(async (p = 0) => {
+  const load = useCallback(async (p = 0, termo = search) => {
     setLoading(true);
     setError("");
     try {
       const params = new URLSearchParams({ page: p, size: PAGE_SIZE });
-      if (search) params.set("search", search);
+      if (termo.trim()) params.set("q", termo.trim());
       const data = await api.get(`/users?${params}`);
       setItems(data?.content || data || []);
       setTotal(data?.totalElements ?? (data?.content ?? data ?? []).length);
@@ -75,7 +78,7 @@ export function UsuariosPage() {
   const save = async () => {
     if (!form.nome.trim()) { setFeedback({ tipo: "alerta", mensagem: "Informe o nome." }); return; }
     if (!form.email.trim()) { setFeedback({ tipo: "alerta", mensagem: "Informe o e-mail." }); return; }
-    if (!editItem && !form.senha.trim()) { setFeedback({ tipo: "alerta", mensagem: "Defina uma senha para o novo usuário." }); return; }
+    if ((!editItem || form.senha) && form.senha.length < 8) { setFeedback({ tipo: "alerta", mensagem: "A senha precisa ter ao menos 8 caracteres." }); return; }
     setSaving(true);
     try {
       const body = { ...form };
@@ -86,6 +89,7 @@ export function UsuariosPage() {
         await api.post("/users", body);
       }
       setModalOpen(false);
+      setFeedback({ tipo: "sucesso", mensagem: "Usuário salvo." });
       load(page);
     } catch (err) {
       setFeedback({ tipo: "erro", mensagem: err.message });
@@ -147,10 +151,12 @@ export function UsuariosPage() {
           <h1 className="page-title">Usuários</h1>
           <p className="page-subtitle">Gerenciamento de usuários do sistema</p>
         </div>
+        {podeGerir && (
         <button className="btn btn-brand" onClick={openNew}>
           <Icon name="Plus" size={14} />
           Novo Usuário
         </button>
+        )}
       </div>
 
       <div className="card">
@@ -165,7 +171,7 @@ export function UsuariosPage() {
               <Icon name="Search" size={14} />
               Buscar
             </button>
-            <button className="btn btn-secondary" onClick={() => { setSearch(""); load(0); }}>
+            <button className="btn btn-secondary" onClick={() => { setSearch(""); load(0, ""); }}>
               Limpar
             </button>
           </div>
@@ -240,6 +246,7 @@ export function UsuariosPage() {
                   </td>
                   <td>
                     <div className="td-actions">
+                      {podeGerir && (<>
                       <button className="btn btn-ghost btn-sm" onClick={() => openEdit(item)} title="Editar">
                         <Icon name="Edit" size={13} />
                       </button>
@@ -250,9 +257,12 @@ export function UsuariosPage() {
                       >
                         <Icon name="ShieldCheck" size={13} />
                       </button>
+                      </>)}
+                      {podeGerir && (
                       <button className="btn btn-ghost btn-sm text-danger" onClick={() => setDeleteId(item.id)} title="Excluir" aria-label="Excluir">
                         <Icon name="Trash" size={13} />
                       </button>
+                      )}
                     </div>
                   </td>
                 </tr>
@@ -266,7 +276,10 @@ export function UsuariosPage() {
       {permissoesDe && (
         <PermissoesUsuarioModal
           usuario={permissoesDe}
-          onClose={() => setPermissoesDe(null)}
+          onClose={(salvou) => {
+            setPermissoesDe(null);
+            if (salvou) setFeedback({ tipo: "sucesso", mensagem: "Permissões salvas. Valem no próximo login da pessoa." });
+          }}
         />
       )}
 
@@ -293,8 +306,9 @@ export function UsuariosPage() {
           </div>
           <div className="form-field">
             <label className="form-label" htmlFor="usuarios-senha">{editItem ? "Nova Senha (deixe vazio para manter)" : "Senha"}</label>
-            <input id="usuarios-senha" className="form-input" type="password" value={form.senha} onChange={f("senha")}
-              placeholder={editItem ? "Nova senha (opcional)" : "Senha do usuário"} />
+            <input id="usuarios-senha" className="form-input" type="password" autoComplete="new-password" maxLength={72} value={form.senha} onChange={f("senha")}
+              placeholder={editItem ? "Nova senha (opcional)" : "Mínimo de 8 caracteres"} />
+            <span className="form-hint">Senha provisória: a pessoa cria a dela no próximo acesso.</span>
           </div>
           <div className="form-field">
             <label className="form-label">Perfis de Acesso</label>

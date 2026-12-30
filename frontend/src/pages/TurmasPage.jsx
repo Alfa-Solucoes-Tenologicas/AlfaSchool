@@ -1,330 +1,266 @@
-import { useState, useEffect, useCallback } from "react";
+import { useState } from "react";
 import { api } from "../services/api";
+import { useLista, useTextoAtrasado } from "../hooks/useLista";
+import { useConsulta, buscarTudo } from "../hooks/useConsulta";
+import { usePermissao } from "../hooks/usePermissao";
 import { Modal } from "../components/Modal";
 import { Pagination } from "../components/Pagination";
 import { Icon } from "../components/Icon";
 import { Feedback } from "../components/access/Feedback";
+import { LinhasEstado } from "../components/access/EstadoLista";
+import { CampoForm } from "../components/diario/CampoForm";
+import { ExcluirModal } from "../components/diario/ExcluirModal";
+import { TURNO_LABELS, numeroOuNulo, rotuloTurno } from "../components/diario/vocabulario";
 
-const PAGE_SIZE = 20;
-// Valor canonico (minusculo, sem acento) + rotulo. A tela gravava "Manhã"
-// enquanto o banco e o padrao do backend usavam "manha": duas grafias na mesma
-// coluna, dois grupos em qualquer relatorio por turno, e o selo colorido nao
-// reconhecia nenhuma turma vinda do seed.
-const TURNOS = ["manha", "tarde", "noite", "integral"];
-const TURNO_LABELS = { manha: "Manhã", tarde: "Tarde", noite: "Noite", integral: "Integral" };
-const TURNO_BADGE = { manha: "badge-info", tarde: "badge-warning", noite: "badge-secondary", integral: "badge-brand" };
-const STATUS_OPTS = ["planejada", "em_andamento", "encerrada", "suspensa"];
-const STATUS_LABELS = { planejada: "Planejada", em_andamento: "Em andamento", encerrada: "Encerrada", suspensa: "Suspensa" };
-const STATUS_BADGE = { planejada: "badge-info", em_andamento: "badge-success", encerrada: "badge-secondary", suspensa: "badge-warning" };
-
-const EMPTY_FORM = {
-  nome: "", cursoId: "", anoLetivo: new Date().getFullYear().toString(),
-  turno: "manha", professorResponsavel: "", capacidadeMaxima: "",
-  dataInicio: "", dataFim: "", status: "planejada", ativa: true,
+const TURNO_BADGE = { Manhã: "badge-info", Tarde: "badge-warning", Noite: "badge-secondary", Integral: "badge-brand" };
+const STATUS = {
+  planejada: { label: "Planejada", badge: "badge-info" },
+  em_andamento: { label: "Em andamento", badge: "badge-success" },
+  encerrada: { label: "Encerrada", badge: "badge-secondary" },
+  suspensa: { label: "Suspensa", badge: "badge-warning" },
 };
 
+function TurmaModal({ turma, cursos, onFechar, onSalva }) {
+  const [form, setForm] = useState({
+    nome: turma?.nome || "",
+    codigo: turma?.codigo || "",
+    cursoId: turma?.cursoId || "",
+    anoLetivo: turma?.anoLetivo ?? new Date().getFullYear(),
+    // Base antiga pode ter "Manhã"; o servidor só aceita o valor canônico.
+    turno: Object.keys(TURNO_LABELS).find((t) => TURNO_LABELS[t] === rotuloTurno(turma?.turno)) || "manha",
+    professorResponsavel: turma?.professorResponsavel || "",
+    capacidadeMaxima: turma?.capacidadeMaxima ?? "",
+    dataInicio: turma?.dataInicio || "",
+    dataFim: turma?.dataFim || "",
+    status: turma?.status || "planejada",
+    ativa: turma ? turma.ativa !== false : true,
+  });
+  const [erros, setErros] = useState({});
+  const [erro, setErro] = useState("");
+  const [salvando, setSalvando] = useState(false);
+
+  const mudar = (campo) => (e) => {
+    const v = e.target.type === "checkbox" ? e.target.checked : e.target.value;
+    setForm((f) => ({ ...f, [campo]: v }));
+    setErros((x) => ({ ...x, [campo]: "" }));
+  };
+
+  const salvar = async () => {
+    const ano = numeroOuNulo(form.anoLetivo);
+    const capacidade = numeroOuNulo(form.capacidadeMaxima);
+    const e = {};
+    if (!form.nome.trim()) e.nome = "Informe o nome da turma.";
+    if (!form.cursoId) e.cursoId = "Selecione o curso da turma.";
+    if (!(Number.isInteger(ano) && ano >= 2000 && ano <= 2100)) e.anoLetivo = "Informe um ano de 2000 a 2100.";
+    if (capacidade !== null && !(Number.isInteger(capacidade) && capacidade >= 1 && capacidade <= 1000)) e.capacidadeMaxima = "Informe de 1 a 1000 alunos.";
+    if (form.dataInicio && form.dataFim && form.dataFim < form.dataInicio) e.dataFim = "Não pode ser antes do início.";
+    setErros(e);
+    if (Object.keys(e).length > 0) return;
+    setSalvando(true);
+    setErro("");
+    const corpo = {
+      nome: form.nome.trim(),
+      codigo: form.codigo.trim() || null,
+      cursoId: form.cursoId,
+      anoLetivo: ano,
+      turno: form.turno,
+      professorResponsavel: form.professorResponsavel.trim() || null,
+      capacidadeMaxima: capacidade,
+      dataInicio: form.dataInicio || null,
+      dataFim: form.dataFim || null,
+      status: form.status,
+      ativa: form.ativa,
+      // A tela não mostra a unidade; sem reenviar, editar desligava a turma dela.
+      unitId: turma?.unitId ?? null,
+    };
+    try {
+      if (turma) await api.put(`/turmas/${turma.id}`, corpo);
+      else await api.post("/turmas", corpo);
+      onSalva();
+    } catch (falha) {
+      setErro(falha.message);
+      setSalvando(false);
+    }
+  };
+
+  const classe = (campo, base = "form-input") => `${base} ${erros[campo] ? "error" : ""}`;
+
+  return (
+    <Modal isOpen onClose={onFechar} title={turma ? "Editar turma" : "Nova turma"}
+      footer={
+        <>
+          <button className="btn btn-secondary" onClick={onFechar} disabled={salvando}>Cancelar</button>
+          <button className="btn btn-brand" onClick={salvar} disabled={salvando}>{salvando ? "Salvando..." : "Salvar"}</button>
+        </>
+      }>
+      <div className="form-grid">
+        <Feedback tipo="erro" mensagem={erro || cursos.erro} />
+        <div className="form-grid-2">
+          <CampoForm id="turmas-nome" rotulo="Nome da turma" obrigatorio erro={erros.nome}>
+            <input id="turmas-nome" className={classe("nome")} maxLength={80} value={form.nome} onChange={mudar("nome")} placeholder="Ex: 1º Ano A" />
+          </CampoForm>
+          <CampoForm id="turmas-codigo" rotulo="Código">
+            <input id="turmas-codigo" className="form-input" maxLength={20} value={form.codigo} onChange={mudar("codigo")} />
+          </CampoForm>
+        </div>
+        <CampoForm id="turmas-curso" rotulo="Curso" obrigatorio erro={erros.cursoId}>
+          <select id="turmas-curso" className={classe("cursoId", "form-select")} value={form.cursoId} onChange={mudar("cursoId")}>
+            <option value="">{cursos.carregando ? "Carregando..." : "Selecione o curso"}</option>
+            {(cursos.dados || []).filter((c) => c.ativo !== false || c.id === form.cursoId).map((c) => (
+              <option key={c.id} value={c.id}>{c.nome}</option>
+            ))}
+          </select>
+        </CampoForm>
+        <div className="form-grid-2">
+          <CampoForm id="turmas-ano" rotulo="Ano letivo" obrigatorio erro={erros.anoLetivo}>
+            <input id="turmas-ano" className={classe("anoLetivo")} type="number" min="2000" max="2100" value={form.anoLetivo} onChange={mudar("anoLetivo")} />
+          </CampoForm>
+          <CampoForm id="turmas-turno" rotulo="Turno">
+            <select id="turmas-turno" className="form-select" value={form.turno} onChange={mudar("turno")}>
+              {Object.entries(TURNO_LABELS).map(([v, l]) => <option key={v} value={v}>{l}</option>)}
+            </select>
+          </CampoForm>
+        </div>
+        <div className="form-grid-2">
+          <CampoForm id="turmas-inicio" rotulo="Data de início">
+            <input id="turmas-inicio" className="form-input" type="date" value={form.dataInicio} onChange={mudar("dataInicio")} />
+          </CampoForm>
+          <CampoForm id="turmas-fim" rotulo="Data de fim" erro={erros.dataFim}>
+            <input id="turmas-fim" className={classe("dataFim")} type="date" value={form.dataFim} onChange={mudar("dataFim")} />
+          </CampoForm>
+        </div>
+        <p className="form-hint">A chamada só aceita datas entre o início e o fim da turma.</p>
+        <div className="form-grid-2">
+          <CampoForm id="turmas-professor" rotulo="Professor responsável">
+            <input id="turmas-professor" className="form-input" maxLength={120} value={form.professorResponsavel} onChange={mudar("professorResponsavel")} />
+          </CampoForm>
+          <CampoForm id="turmas-capacidade" rotulo="Capacidade (alunos)" erro={erros.capacidadeMaxima}>
+            <input id="turmas-capacidade" className={classe("capacidadeMaxima")} type="number" min="1" max="1000" value={form.capacidadeMaxima} onChange={mudar("capacidadeMaxima")} />
+          </CampoForm>
+        </div>
+        <CampoForm id="turmas-status" rotulo="Status">
+          <select id="turmas-status" className="form-select" value={form.status} onChange={mudar("status")}>
+            {Object.entries(STATUS).map(([v, s]) => <option key={v} value={v}>{s.label}</option>)}
+          </select>
+        </CampoForm>
+        <label className="form-checkbox">
+          <input type="checkbox" checked={form.ativa} onChange={mudar("ativa")} />
+          <span>Turma ativa</span>
+        </label>
+      </div>
+    </Modal>
+  );
+}
+
 export function TurmasPage() {
-  const [items, setItems] = useState([]);
-  const [cursos, setCursos] = useState([]);
-  const [total, setTotal] = useState(0);
-  const [page, setPage] = useState(0);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState("");
-  const [feedback, setFeedback] = useState(null);
-  const [search, setSearch] = useState("");
-  const [filterCurso, setFilterCurso] = useState("");
-  const [filterAno, setFilterAno] = useState("");
-  const [modalOpen, setModalOpen] = useState(false);
-  const [editItem, setEditItem] = useState(null);
-  const [form, setForm] = useState(EMPTY_FORM);
-  const [saving, setSaving] = useState(false);
-  const [deleteId, setDeleteId] = useState(null);
+  const { pode } = usePermissao();
+  const podeGerir = pode("TURMAS_GERIR");
+  const [busca, setBusca] = useState("");
+  const [cursoId, setCursoId] = useState("");
+  const [anoLetivo, setAnoLetivo] = useState("");
+  const q = useTextoAtrasado(busca);
+  const lista = useLista("/turmas", { q, cursoId, anoLetivo });
+  const cursos = useConsulta("/cursos", buscarTudo);
+  const [formulario, setFormulario] = useState(null);
+  const [excluindo, setExcluindo] = useState(null);
+  const [aviso, setAviso] = useState(null);
+  const anoAtual = new Date().getFullYear();
+  const anos = Array.from({ length: 6 }, (_, i) => anoAtual + 1 - i);
 
-  const load = useCallback(async (p = 0) => {
-    setLoading(true);
-    setError("");
-    try {
-      const params = new URLSearchParams({ page: p, size: PAGE_SIZE });
-      if (search) params.set("q", search);
-      if (filterCurso) params.set("cursoId", filterCurso);
-      if (filterAno) params.set("anoLetivo", filterAno);
-      const data = await api.get(`/turmas?${params}`);
-      setItems(data?.content || data || []);
-      setTotal(data?.totalElements ?? (data?.content ?? data ?? []).length);
-      setPage(p);
-    } catch (err) {
-      setError(err.message);
-    } finally {
-      setLoading(false);
-    }
-  }, [search, filterCurso, filterAno]);
-
-  useEffect(() => {
-    load(0);
-    api.get("/cursos?size=200").then((d) => setCursos(d?.content || d || [])).catch(() => {});
-  }, []);
-
-  const openNew = () => { setEditItem(null); setForm(EMPTY_FORM); setModalOpen(true); };
-
-  const openEdit = (item) => {
-    setEditItem(item);
-    setForm({
-      nome: item.nome || "",
-      cursoId: item.cursoId || "",
-      anoLetivo: item.anoLetivo || new Date().getFullYear(),
-      turno: item.turno || "manha",
-      professorResponsavel: item.professorResponsavel || "",
-      capacidadeMaxima: item.capacidadeMaxima ?? "",
-      dataInicio: item.dataInicio || "",
-      dataFim: item.dataFim || "",
-      status: item.status || "planejada",
-      ativa: item.ativa !== false,
-    });
-    setModalOpen(true);
+  const concluir = (mensagem) => {
+    setFormulario(null);
+    setExcluindo(null);
+    setAviso({ tipo: "sucesso", mensagem });
+    lista.recarregar();
   };
-
-  const save = async () => {
-    if (!form.nome.trim()) { setFeedback({ tipo: "alerta", mensagem: "Informe o nome." }); return; }
-    if (!form.cursoId) { setFeedback({ tipo: "alerta", mensagem: "Selecione o curso da turma." }); return; }
-    setSaving(true);
-    try {
-      const body = {
-        ...form,
-        anoLetivo: Number(form.anoLetivo),
-        capacidadeMaxima: form.capacidadeMaxima ? Number(form.capacidadeMaxima) : null,
-        dataInicio: form.dataInicio || null,
-        dataFim: form.dataFim || null,
-      };
-      if (editItem) {
-        await api.put(`/turmas/${editItem.id}`, body);
-      } else {
-        await api.post("/turmas", body);
-      }
-      setModalOpen(false);
-      load(page);
-    } catch (err) {
-      setFeedback({ tipo: "erro", mensagem: err.message });
-    } finally {
-      setSaving(false);
-    }
-  };
-
-  const confirmDelete = async () => {
-    if (!deleteId) return;
-    try {
-      await api.delete(`/turmas/${deleteId}`);
-      setDeleteId(null);
-      load(page);
-    } catch (err) {
-      setFeedback({ tipo: "erro", mensagem: err.message });
-    }
-  };
-
-  const totalPages = Math.ceil(total / PAGE_SIZE);
-  const f = (k) => (e) => setForm((prev) => ({ ...prev, [k]: e.target.type === "checkbox" ? e.target.checked : e.target.value }));
-  const getCursoNome = (id) => cursos.find((c) => c.id === id)?.nome || "—";
-
-  // Aceita o valor canonico e tambem a grafia antiga, para a turma que ficou
-  // numa base nao migrada ainda aparecer com o rotulo certo.
-  const turnoBadge = (t) => {
-    const chave = (t || "").toLowerCase().replace("ã", "a");
-    return (
-      <span className={`badge ${TURNO_BADGE[chave] || "badge-secondary"}`}>
-        {TURNO_LABELS[chave] || t || "—"}
-      </span>
-    );
-  };
-
-  const currentYear = new Date().getFullYear();
-  const years = Array.from({ length: 5 }, (_, i) => currentYear - 1 + i);
 
   return (
     <div className="page">
       <div className="page-header">
         <div>
           <h1 className="page-title">Turmas</h1>
-          <p className="page-subtitle">Gerenciamento das turmas e classes</p>
+          <p className="page-subtitle">Turmas de cada curso e ano letivo</p>
         </div>
-        <button className="btn btn-brand" onClick={openNew}>
-          <Icon name="Plus" size={14} />
-          Nova Turma
-        </button>
+        {podeGerir && (
+          <button className="btn btn-brand" onClick={() => setFormulario({ item: null })}>
+            <Icon name="Plus" size={14} /> Nova turma
+          </button>
+        )}
       </div>
 
       <div className="card">
         <div className="card-body">
           <div className="filter-bar">
             <div className="form-field" style={{ flex: 1 }}>
-              <input className="form-input" placeholder="Buscar por nome ou professor..."
-                value={search} onChange={(e) => setSearch(e.target.value)}
-                onKeyDown={(e) => e.key === "Enter" && load(0)} />
+              <input className="form-input" type="search" aria-label="Buscar turma" placeholder="Nome, código ou professor"
+                value={busca} onChange={(e) => setBusca(e.target.value)} />
             </div>
             <div className="form-field">
-              <select className="form-select" value={filterCurso} onChange={(e) => setFilterCurso(e.target.value)}>
+              <select className="form-select" aria-label="Curso" value={cursoId} onChange={(e) => setCursoId(e.target.value)}>
                 <option value="">Todos os cursos</option>
-                {cursos.map((c) => <option key={c.id} value={c.id}>{c.nome}</option>)}
+                {(cursos.dados || []).map((c) => <option key={c.id} value={c.id}>{c.nome}</option>)}
               </select>
             </div>
             <div className="form-field">
-              <select className="form-select" value={filterAno} onChange={(e) => setFilterAno(e.target.value)}>
+              <select className="form-select" aria-label="Ano letivo" value={anoLetivo} onChange={(e) => setAnoLetivo(e.target.value)}>
                 <option value="">Todos os anos</option>
-                {years.map((y) => <option key={y} value={y}>{y}</option>)}
+                {anos.map((a) => <option key={a} value={a}>{a}</option>)}
               </select>
             </div>
-            <button className="btn btn-brand" onClick={() => load(0)}>
-              <Icon name="Filter" size={14} />
-              Filtrar
-            </button>
-            <button className="btn btn-secondary" onClick={() => { setSearch(""); setFilterCurso(""); setFilterAno(""); load(0); }}>
-              Limpar
-            </button>
+            {(busca || cursoId || anoLetivo) && (
+              <button className="btn btn-secondary" onClick={() => { setBusca(""); setCursoId(""); setAnoLetivo(""); }}>Limpar</button>
+            )}
           </div>
         </div>
       </div>
 
-      {error && <div className="login-error"><Icon name="AlertCircle" size={14} /> {error}</div>}
-
-      <Feedback tipo={feedback?.tipo} mensagem={feedback?.mensagem} onFechar={() => setFeedback(null)} />
+      <Feedback tipo={aviso?.tipo} mensagem={aviso?.mensagem} onFechar={() => setAviso(null)} />
 
       <div className="table-wrapper">
         <table className="data-table">
           <thead>
-            <tr>
-              <th>Nome da Turma</th>
-              <th>Curso</th>
-              <th>Ano Letivo</th>
-              <th>Turno</th>
-              <th>Prof. Responsável</th>
-              <th>Capacidade</th>
-              <th>Status</th>
-              <th>Ações</th>
-            </tr>
+            <tr><th>Turma</th><th>Curso</th><th>Ano letivo</th><th>Turno</th><th>Prof. responsável</th><th>Capacidade</th><th>Status</th>{podeGerir && <th>Ações</th>}</tr>
           </thead>
           <tbody>
-            {loading ? (
-              Array.from({ length: 8 }).map((_, i) => (
-                <tr key={i}>{Array.from({ length: 8 }).map((_, j) => <td key={j}><div className="skeleton skeleton-text" /></td>)}</tr>
-              ))
-            ) : items.length === 0 ? (
-              <tr><td colSpan={8}>
-                <div className="empty-state">
-                  <div className="empty-state-icon"><Icon name="Users" size={28} /></div>
-                  <h3>Nenhuma turma encontrada</h3>
-                  <p>Crie a primeira turma vinculando-a a um curso.</p>
-                </div>
-              </td></tr>
-            ) : (
-              items.map((item) => (
-                <tr key={item.id}>
-                  <td><strong>{item.nome}</strong></td>
-                  <td className="td-muted">{getCursoNome(item.cursoId)}</td>
-                  <td className="td-muted">{item.anoLetivo || "—"}</td>
-                  <td>{turnoBadge(item.turno)}</td>
-                  <td className="td-muted">{item.professorResponsavel || "—"}</td>
-                  <td className="td-muted">{item.capacidadeMaxima ?? "—"}</td>
-                  <td>
-                    <span className={`badge ${item.ativa !== false ? STATUS_BADGE[item.status] || "badge-success" : "badge-danger"}`}>
-                      {item.ativa !== false ? (STATUS_LABELS[item.status] || item.status || "Ativa") : "Inativa"}
-                    </span>
-                  </td>
-                  <td>
-                    <div className="td-actions">
-                      <button className="btn btn-ghost btn-sm" onClick={() => openEdit(item)} title="Editar" aria-label="Editar">
-                        <Icon name="Edit" size={13} />
-                      </button>
-                      <button className="btn btn-ghost btn-sm text-danger" onClick={() => setDeleteId(item.id)} title="Excluir" aria-label="Excluir">
-                        <Icon name="Trash" size={13} />
-                      </button>
-                    </div>
-                  </td>
+            <LinhasEstado colSpan={podeGerir ? 8 : 7} carregando={lista.carregando} erro={lista.erro} vazio={lista.itens.length === 0}
+              icone="Users" tituloVazio="Nenhuma turma encontrada"
+              textoVazio={q || cursoId || anoLetivo ? "Nenhuma turma com esses filtros." : "Crie a primeira turma ligada a um curso."}
+              onTentarNovamente={lista.recarregar} />
+            {!lista.carregando && !lista.erro && lista.itens.map((t) => {
+              const s = STATUS[t.status] || { label: t.status || "Ativa", badge: "badge-success" };
+              const turno = rotuloTurno(t.turno);
+              return (
+                <tr key={t.id}>
+                  <td><strong>{t.nome}</strong>{t.codigo && <div className="ac-meta">{t.codigo}</div>}</td>
+                  <td className="td-muted">{cursos.dados?.find((c) => c.id === t.cursoId)?.nome || "—"}</td>
+                  <td className="td-muted">{t.anoLetivo || "—"}</td>
+                  <td><span className={`badge ${TURNO_BADGE[turno] || "badge-secondary"}`}>{turno}</span></td>
+                  <td className="td-muted">{t.professorResponsavel || "—"}</td>
+                  <td className="td-muted">{t.capacidadeMaxima ?? "—"}</td>
+                  <td><span className={`badge ${t.ativa !== false ? s.badge : "badge-danger"}`}>{t.ativa !== false ? s.label : "Inativa"}</span></td>
+                  {podeGerir && (
+                    <td><div className="td-actions">
+                      <button className="btn btn-ghost btn-sm" onClick={() => setFormulario({ item: t })} title="Editar" aria-label={`Editar ${t.nome}`}><Icon name="Edit" size={13} /></button>
+                      <button className="btn btn-ghost btn-sm text-danger" onClick={() => setExcluindo(t)} title="Excluir" aria-label={`Excluir ${t.nome}`}><Icon name="Trash" size={13} /></button>
+                    </div></td>
+                  )}
                 </tr>
-              ))
-            )}
+              );
+            })}
           </tbody>
         </table>
-        <Pagination page={page} totalPages={totalPages} total={total} pageSize={PAGE_SIZE} onPageChange={(p) => load(p)} />
+        <Pagination {...lista.paginacao} />
       </div>
 
-      <Modal isOpen={modalOpen} onClose={() => setModalOpen(false)}
-        title={editItem ? "Editar Turma" : "Nova Turma"}
-        footer={
-          <>
-            <button className="btn btn-secondary" onClick={() => setModalOpen(false)}>Cancelar</button>
-            <button className="btn btn-brand" onClick={save} disabled={saving}>
-              {saving ? "Salvando..." : "Salvar"}
-            </button>
-          </>
-        }
-      >
-        <div className="form-grid">
-          <div className="form-field">
-            <label className="form-label required" htmlFor="turmas-nome">Nome da Turma</label>
-            <input id="turmas-nome" className="form-input" value={form.nome} onChange={f("nome")} placeholder="Ex: 1º Ano A" />
-          </div>
-          <div className="form-field">
-            <label className="form-label required" htmlFor="turmas-curso-id">Curso</label>
-            <select id="turmas-curso-id" className="form-select" value={form.cursoId} onChange={f("cursoId")}>
-              <option value="">Selecione o curso</option>
-              {cursos.map((c) => <option key={c.id} value={c.id}>{c.nome}</option>)}
-            </select>
-          </div>
-          <div className="form-grid-2">
-            <div className="form-field">
-              <label className="form-label required" htmlFor="turmas-ano-letivo">Ano Letivo</label>
-              <select id="turmas-ano-letivo" className="form-select" value={form.anoLetivo} onChange={f("anoLetivo")}>
-                {years.map((y) => <option key={y} value={y}>{y}</option>)}
-              </select>
-            </div>
-            <div className="form-field">
-              <label className="form-label" htmlFor="turmas-turno">Turno</label>
-              <select id="turmas-turno" className="form-select" value={form.turno} onChange={f("turno")}>
-                {TURNOS.map((t) => <option key={t} value={t}>{TURNO_LABELS[t]}</option>)}
-              </select>
-            </div>
-          </div>
-          <div className="form-grid-2">
-            <div className="form-field">
-              <label className="form-label" htmlFor="turmas-data-inicio">Data de Início</label>
-              <input id="turmas-data-inicio" className="form-input" type="date" value={form.dataInicio} onChange={f("dataInicio")} />
-            </div>
-            <div className="form-field">
-              <label className="form-label" htmlFor="turmas-data-fim">Data de Fim</label>
-              <input id="turmas-data-fim" className="form-input" type="date" value={form.dataFim} onChange={f("dataFim")} />
-            </div>
-          </div>
-          <div className="form-grid-2">
-            <div className="form-field">
-              <label className="form-label" htmlFor="turmas-professor-responsavel">Professor Responsável</label>
-              <input id="turmas-professor-responsavel" className="form-input" value={form.professorResponsavel} onChange={f("professorResponsavel")} placeholder="Nome do professor" />
-            </div>
-            <div className="form-field">
-              <label className="form-label" htmlFor="turmas-capacidade-maxima">Capacidade (alunos)</label>
-              <input id="turmas-capacidade-maxima" className="form-input" type="number" min="1" value={form.capacidadeMaxima} onChange={f("capacidadeMaxima")} placeholder="40" />
-            </div>
-          </div>
-          <div className="form-field">
-            <label className="form-label" htmlFor="turmas-status">Status</label>
-            <select id="turmas-status" className="form-select" value={form.status} onChange={f("status")}>
-              {STATUS_OPTS.map(s => <option key={s} value={s}>{STATUS_LABELS[s]}</option>)}
-            </select>
-          </div>
-          <label className="form-checkbox">
-            <input type="checkbox" checked={form.ativa} onChange={f("ativa")} />
-            <span>Turma ativa</span>
-          </label>
-        </div>
-      </Modal>
-
-      <Modal isOpen={!!deleteId} onClose={() => setDeleteId(null)} title="Confirmar Exclusão" size="sm"
-        footer={
-          <>
-            <button className="btn btn-secondary" onClick={() => setDeleteId(null)}>Cancelar</button>
-            <button className="btn btn-danger" onClick={confirmDelete}>Excluir</button>
-          </>
-        }
-      >
-        <p style={{ color: "var(--color-text)" }}>Tem certeza que deseja excluir esta turma?</p>
-      </Modal>
+      {formulario && (
+        <TurmaModal turma={formulario.item} cursos={cursos} onFechar={() => setFormulario(null)} onSalva={() => concluir("Turma salva.")} />
+      )}
+      {excluindo && (
+        <ExcluirModal caminho={`/turmas/${excluindo.id}`} titulo="Excluir esta turma?"
+          onFechar={() => setExcluindo(null)} onExcluido={() => concluir("Turma excluída.")}>
+          <p><strong>{excluindo.nome}</strong> sai do cadastro. Se houver matrícula ou lançamento nela, a exclusão é recusada: nesse caso, encerre a turma.</p>
+        </ExcluirModal>
+      )}
     </div>
   );
 }

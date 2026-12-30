@@ -41,26 +41,25 @@ public class EducationRuleFactory {
     }
 
     /**
-     * Retorna a estratégia baseada no nível do curso (string).
+     * Traduz o nível do curso (texto livre no cadastro) para o tipo de ensino.
      *
-     * @param nivel O nível do curso como string
-     * @return A estratégia correspondente
+     * Havia DUAS traducoes, uma aqui e outra no MediaService, e elas
+     * discordavam: "Profissionalizante" calculava como tecnico e era aprovado
+     * pela regra do fundamental.
      */
-    public EducationRuleStrategy getStrategyByNivel(String nivel) {
+    public TipoEnsino tipoPorNivel(String nivel) {
         if (nivel == null || nivel.isBlank()) {
-            return regularEducationRule;
+            return TipoEnsino.FUNDAMENTAL;
         }
+        String n = nivel.toLowerCase().trim();
+        if (n.contains("infantil")) return TipoEnsino.INFANTIL;
+        if (n.contains("técnico") || n.contains("tecnico") || n.contains("profissional")) return TipoEnsino.TECNICO;
+        if (n.contains("médio") || n.contains("medio")) return TipoEnsino.MEDIO;
+        return TipoEnsino.FUNDAMENTAL;
+    }
 
-        String nivelLower = nivel.toLowerCase().trim();
-
-        if (nivelLower.contains("infantil") || nivelLower.contains("educação infantil")) {
-            return infantilRule;
-        } else if (nivelLower.contains("técnico") || nivelLower.contains("tecnico") ||
-                   nivelLower.contains("profissional") || nivelLower.contains("profissionalizante")) {
-            return tecnicoRule;
-        } else {
-            // Fundamental, Médio, ou qualquer outro
-            return regularEducationRule;
-        }
+    /** Retorna a estratégia baseada no nível do curso (string). */
+    public EducationRuleStrategy getStrategyByNivel(String nivel) {
+        return getStrategy(tipoPorNivel(nivel));
     }
 }

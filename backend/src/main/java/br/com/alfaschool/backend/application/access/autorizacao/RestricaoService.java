@@ -47,7 +47,7 @@ public class RestricaoService {
                 && (situacao == null || situacao.isBlank());
         if (semFiltro) {
             return restricaoRepository.findByTenantIdAndDeletedFalse(tenantId, pageable)
-                    .map(RestricaoResponse::from);
+                    .map(comAluno(tenantId));
         }
         Boolean vigentes = switch (situacao == null ? "" : situacao) {
             case "VIGENTE" -> Boolean.TRUE;
@@ -56,8 +56,14 @@ public class RestricaoService {
         };
         String termo = (q == null || q.isBlank()) ? null : q.trim();
         return restricaoRepository
-                .buscar(tenantId, alunoId, termo, vigentes, java.time.LocalDate.now(), pageable)
-                .map(RestricaoResponse::from);
+                .buscar(tenantId, alunoId, termo, vigentes, java.time.LocalDate.now(AutorizacaoConsultaService.FUSO_ESCOLA), pageable)
+                .map(comAluno(tenantId));
+    }
+
+    /** Uma restricao sem o nome da crianca nao diz a quem ela protege. */
+    private java.util.function.Function<Restricao, RestricaoResponse> comAluno(UUID tenantId) {
+        return r -> RestricaoResponse.from(r).comAluno(alunoRepository.findById(r.getAlunoId())
+                .filter(a -> tenantId.equals(a.getTenantId())).map(a -> a.getNome()).orElse(null));
     }
 
     public List<RestricaoResponse> listarPorAluno(UUID alunoId) {
@@ -105,10 +111,18 @@ public class RestricaoService {
      * periodo em que ela valeu tem valor probatorio.
      */
     @Transactional
-    public RestricaoResponse encerrar(UUID id) {
+    public RestricaoResponse encerrar(UUID id, String motivo) {
         UUID tenantId = ContextoAtual.tenantObrigatorio();
         Restricao restricao = carregar(id, tenantId);
         restricao.setAtivo(false);
+        // Quem levanta uma medida protetiva precisa deixar escrito por que. A
+        // tela ja pedia o motivo e ele se perdia aqui.
+        if (motivo != null && !motivo.isBlank()) {
+            restricao.setDescricao((restricao.getDescricao() == null ? "" : restricao.getDescricao() + "\n")
+                    + "Encerrada em " + java.time.LocalDate.now(AutorizacaoConsultaService.FUSO_ESCOLA)
+                            .format(java.time.format.DateTimeFormatter.ofPattern("dd/MM/yyyy"))
+                    + ": " + motivo.trim());
+        }
         return RestricaoResponse.from(restricaoRepository.save(restricao));
     }
 
@@ -149,7 +163,11 @@ public class RestricaoService {
         restricao.setNumeroProcesso(request.numeroProcesso());
         restricao.setOrgaoEmissor(request.orgaoEmissor());
         restricao.setDescricao(request.descricao());
-        restricao.setDocumentoKey(request.documentoKey());
+        if (request.documentoKey() != null) {
+            // Nulo mantem: a chave nao volta na resposta, entao a tela nao tem o
+            // que reenviar, e editar a vigencia apagava a decisao anexada.
+            restricao.setDocumentoKey(request.documentoKey().isBlank() ? null : request.documentoKey());
+        }
         restricao.setVigenciaInicio(request.vigenciaInicio());
         restricao.setVigenciaFim(request.vigenciaFim());
 

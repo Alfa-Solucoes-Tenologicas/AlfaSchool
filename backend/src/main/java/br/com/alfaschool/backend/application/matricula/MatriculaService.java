@@ -1,5 +1,16 @@
 package br.com.alfaschool.backend.application.matricula;
 
+import java.util.stream.Collectors;
+import java.util.function.Function;
+import java.util.Map;
+import java.util.Collection;
+import org.springframework.data.domain.PageImpl;
+import org.springframework.data.jpa.repository.JpaRepository;
+import br.com.alfaschool.backend.domain.shared.BaseEntity;
+import br.com.alfaschool.backend.domain.curso.Curso;
+import br.com.alfaschool.backend.domain.aluno.Aluno;
+import br.com.alfaschool.backend.application.diario.MediaService;
+import br.com.alfaschool.backend.infrastructure.persistence.repository.CursoRepository;
 import br.com.alfaschool.backend.application.matricula.dto.MatriculaRequest;
 import br.com.alfaschool.backend.infrastructure.persistence.repository.AlunoRepository;
 import br.com.alfaschool.backend.infrastructure.persistence.repository.TurmaRepository;
@@ -32,15 +43,21 @@ public class MatriculaService {
     private final AlunoRepository alunoRepository;
     private final TurmaRepository turmaRepository;
     private final UnitRepository unitRepository;
+    private final CursoRepository cursoRepository;
+    private final MediaService mediaService;
 
     public MatriculaService(MatriculaRepository matriculaRepository,
                             AlunoRepository alunoRepository,
                             TurmaRepository turmaRepository,
-                            UnitRepository unitRepository) {
+                            UnitRepository unitRepository,
+                            CursoRepository cursoRepository,
+                            MediaService mediaService) {
         this.matriculaRepository = matriculaRepository;
         this.alunoRepository = alunoRepository;
         this.turmaRepository = turmaRepository;
         this.unitRepository = unitRepository;
+        this.cursoRepository = cursoRepository;
+        this.mediaService = mediaService;
     }
 
     /**
@@ -54,27 +71,52 @@ public class MatriculaService {
         TenantReferencia.exigir(unitRepository, request.unitId(), "Unidade não encontrada nesta escola.");
     }
 
-    public Page<MatriculaResponse> list(UUID alunoId, UUID turmaId, Pageable pageable) {
+    /**
+     * Todos os filtros no servidor e sempre paginado. Antes, com turma ou aluno
+     * a lista vinha inteira e ignorava pagina, situacao e ano letivo — a tela
+     * mandava os quatro e so' um valia.
+     */
+    public Page<MatriculaResponse> list(UUID alunoId, UUID turmaId, String status, Integer anoLetivo,
+                                        String q, Pageable pageable) {
         UUID tenantId = requiredTenant();
-        if (alunoId != null) {
-            List<Matricula> result = matriculaRepository.findByTenantIdAndAlunoIdAndDeletedFalse(tenantId, alunoId);
-            return new org.springframework.data.domain.PageImpl<>(
-                    result.stream().map(MatriculaResponse::from).toList(), pageable, result.size());
-        }
-        if (turmaId != null) {
-            List<Matricula> result = matriculaRepository.findByTenantIdAndTurmaIdAndDeletedFalse(tenantId, turmaId);
-            return new org.springframework.data.domain.PageImpl<>(
-                    result.stream().map(MatriculaResponse::from).toList(), pageable, result.size());
-        }
-        return matriculaRepository.findByTenantIdAndDeletedFalse(tenantId, pageable).map(MatriculaResponse::from);
+        Page<Matricula> pagina = matriculaRepository.search(tenantId, alunoId, turmaId,
+                textoOuNulo(status), anoLetivo, textoOuNulo(q), pageable);
+        List<MatriculaResponse> comNomes = comNomes(tenantId, pagina.getContent());
+        return new PageImpl<>(comNomes, pageable, pagina.getTotalElements());
     }
 
     public MatriculaResponse findById(UUID id) {
         UUID tenantId = requiredTenant();
-        Matricula matricula = matriculaRepository.findById(id)
+        return comNomes(tenantId, List.of(doTenant(tenantId, id))).get(0);
+    }
+
+    /** Nome do aluno, da turma e do curso, em tres consultas para a pagina toda. */
+    private List<MatriculaResponse> comNomes(UUID tenantId, List<Matricula> matriculas) {
+        Map<UUID, Aluno> alunos = porId(tenantId, alunoRepository, matriculas, Matricula::getAlunoId);
+        Map<UUID, Turma> turmas = porId(tenantId, turmaRepository, matriculas, Matricula::getTurmaId);
+        Map<UUID, Curso> cursos = porId(tenantId, cursoRepository, turmas.values(), Turma::getCursoId);
+        return matriculas.stream().map(m -> {
+            Turma turma = turmas.get(m.getTurmaId());
+            return MatriculaResponse.from(m, alunos.get(m.getAlunoId()), turma,
+                    turma == null ? null : cursos.get(turma.getCursoId()));
+        }).toList();
+    }
+
+    private static <T extends BaseEntity, O> Map<UUID, T> porId(
+            UUID tenantId, JpaRepository<T, UUID> repo, Collection<O> origem, Function<O, UUID> id) {
+        return repo.findAllById(origem.stream().map(id).collect(Collectors.toSet())).stream()
+                .filter(e -> tenantId.equals(e.getTenantId()))
+                .collect(Collectors.toMap(BaseEntity::getId, Function.identity()));
+    }
+
+    private static String textoOuNulo(String v) {
+        return v == null || v.isBlank() ? null : v.trim();
+    }
+
+    private Matricula doTenant(UUID tenantId, UUID id) {
+        return matriculaRepository.findById(id)
                 .filter(m -> tenantId.equals(m.getTenantId()) && !Boolean.TRUE.equals(m.getDeleted()))
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Matrícula não encontrada"));
-        return MatriculaResponse.from(matricula);
     }
 
     @Transactional
@@ -84,7 +126,7 @@ public class MatriculaService {
         if (matriculaRepository.existsByTenantIdAndAlunoIdAndTurmaIdAndDeletedFalse(tenantId, request.alunoId(), request.turmaId())) {
             throw new ResponseStatusException(HttpStatus.CONFLICT, "Aluno já matriculado nesta turma");
         }
-        exigirVagaNaTurma(tenantId, request.turmaId(), null);
+        exigirVagaNaTurma(tenantId, request.turmaId());
         Matricula matricula = new Matricula();
         matricula.setTenantId(tenantId);
         matricula.setAlunoId(request.alunoId());
@@ -104,10 +146,14 @@ public class MatriculaService {
     @Transactional
     public MatriculaResponse update(UUID id, MatriculaRequest request) {
         UUID tenantId = requiredTenant();
-        Matricula matricula = matriculaRepository.findById(id)
-                .filter(m -> tenantId.equals(m.getTenantId()) && !Boolean.TRUE.equals(m.getDeleted()))
-                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Matrícula não encontrada"));
+        Matricula matricula = doTenant(tenantId, id);
         exigirReferenciasDoTenant(request);
+        // Notas, chamadas e boletim sao da matricula. Trocar o aluno aqui daria o
+        // historico escolar de uma crianca a outra.
+        if (!request.alunoId().equals(matricula.getAlunoId())) {
+            throw new ResponseStatusException(HttpStatus.UNPROCESSABLE_ENTITY,
+                    "O aluno de uma matrícula não pode ser trocado. Cancele esta e crie outra para o aluno certo.");
+        }
         // O create barrava a matricula repetida e o update nao: bastava editar
         // uma matricula apontando para o par (aluno, turma) de outra para ter o
         // mesmo aluno duas vezes na mesma turma — e duas vagas ocupadas, dois
@@ -116,10 +162,10 @@ public class MatriculaService {
                 tenantId, request.alunoId(), request.turmaId(), id)) {
             throw new ResponseStatusException(HttpStatus.CONFLICT, "Aluno já matriculado nesta turma");
         }
-        if (!request.turmaId().equals(matricula.getTurmaId())) {
-            exigirVagaNaTurma(tenantId, request.turmaId(), id);
+        boolean mudouDeTurma = !request.turmaId().equals(matricula.getTurmaId());
+        if (mudouDeTurma && STATUS_ATIVA.equalsIgnoreCase(matricula.getStatus())) {
+            exigirVagaNaTurma(tenantId, request.turmaId());
         }
-        matricula.setAlunoId(request.alunoId());
         matricula.setTurmaId(request.turmaId());
         matricula.setUnitId(request.unitId());
         if (request.dataMatricula() != null) {
@@ -129,16 +175,21 @@ public class MatriculaService {
         matricula.setObs(request.obs());
         if (request.tipo() != null) matricula.setTipo(request.tipo());
         if (request.statusAcademico() != null) matricula.setStatusAcademico(request.statusAcademico());
-        if (request.desconto() != null) matricula.setDesconto(request.desconto());
-        return MatriculaResponse.from(matriculaRepository.save(matricula));
+        // Desconto nulo LIMPA: a tela sempre manda o campo, e sem isto o desconto
+        // apagado pela secretaria continuava valendo.
+        matricula.setDesconto(request.desconto());
+        Matricula salva = matriculaRepository.save(matricula);
+        if (mudouDeTurma) {
+            // O curso (e com ele a regra de aprovacao) pode ser outro.
+            mediaService.recalcularTodasMedias(id);
+        }
+        return MatriculaResponse.from(salva);
     }
 
     @Transactional
     public void delete(UUID id) {
         UUID tenantId = requiredTenant();
-        Matricula matricula = matriculaRepository.findById(id)
-                .filter(m -> tenantId.equals(m.getTenantId()) && !Boolean.TRUE.equals(m.getDeleted()))
-                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Matrícula não encontrada"));
+        Matricula matricula = doTenant(tenantId, id);
         matricula.setDeleted(true);
         matriculaRepository.save(matricula);
     }
@@ -146,9 +197,7 @@ public class MatriculaService {
     @Transactional
     public MatriculaResponse cancelar(UUID id) {
         UUID tenantId = requiredTenant();
-        Matricula matricula = matriculaRepository.findById(id)
-                .filter(m -> tenantId.equals(m.getTenantId()) && !Boolean.TRUE.equals(m.getDeleted()))
-                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Matrícula não encontrada"));
+        Matricula matricula = doTenant(tenantId, id);
         matricula.setStatus("cancelada");
         return MatriculaResponse.from(matriculaRepository.save(matricula));
     }
@@ -156,9 +205,7 @@ public class MatriculaService {
     @Transactional
     public MatriculaResponse trancar(UUID id) {
         UUID tenantId = requiredTenant();
-        Matricula matricula = matriculaRepository.findById(id)
-                .filter(m -> tenantId.equals(m.getTenantId()) && !Boolean.TRUE.equals(m.getDeleted()))
-                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Matrícula não encontrada"));
+        Matricula matricula = doTenant(tenantId, id);
         matricula.setStatus("trancada");
         return MatriculaResponse.from(matriculaRepository.save(matricula));
     }
@@ -166,9 +213,12 @@ public class MatriculaService {
     @Transactional
     public MatriculaResponse reativar(UUID id) {
         UUID tenantId = requiredTenant();
-        Matricula matricula = matriculaRepository.findById(id)
-                .filter(m -> tenantId.equals(m.getTenantId()) && !Boolean.TRUE.equals(m.getDeleted()))
-                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Matrícula não encontrada"));
+        Matricula matricula = doTenant(tenantId, id);
+        // Enquanto estava trancada ou cancelada, a vaga foi liberada — e pode ter
+        // sido ocupada por outro aluno.
+        if (!STATUS_ATIVA.equalsIgnoreCase(matricula.getStatus())) {
+            exigirVagaNaTurma(tenantId, matricula.getTurmaId());
+        }
         matricula.setStatus("ativa");
         return MatriculaResponse.from(matriculaRepository.save(matricula));
     }
@@ -176,9 +226,7 @@ public class MatriculaService {
     @Transactional
     public MatriculaResponse concluir(UUID id) {
         UUID tenantId = requiredTenant();
-        Matricula matricula = matriculaRepository.findById(id)
-                .filter(m -> tenantId.equals(m.getTenantId()) && !Boolean.TRUE.equals(m.getDeleted()))
-                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Matrícula não encontrada"));
+        Matricula matricula = doTenant(tenantId, id);
         matricula.setStatus("concluida");
         matricula.setStatusAcademico("aprovado");
         if (matricula.getDataConclusao() == null) {
@@ -189,6 +237,9 @@ public class MatriculaService {
 
     @Transactional
     public MatriculaResponse updateStatus(UUID id, String novoStatus) {
+        if (novoStatus == null) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Informe a nova situação da matrícula.");
+        }
         return switch (novoStatus) {
             case "ativa"     -> reativar(id);
             case "trancada"  -> trancar(id);
@@ -205,10 +256,11 @@ public class MatriculaService {
      * turma de 20. A sala fisica nao cresce; quem descobria era a coordenacao,
      * no primeiro dia de aula.
      *
-     * {@code ignorarId} serve ao update: a propria matricula que esta sendo
-     * movida nao deve contar como ocupante da turma de destino.
+     * Na transferencia NAO se desconta a propria matricula: ela ocupa a turma de
+     * origem, nao a de destino. O desconto que havia aqui deixava entrar um
+     * aluno alem da capacidade a cada transferencia.
      */
-    private void exigirVagaNaTurma(UUID tenantId, UUID turmaId, UUID ignorarId) {
+    private void exigirVagaNaTurma(UUID tenantId, UUID turmaId) {
         Turma turma = turmaRepository.findById(turmaId)
                 .filter(t -> tenantId.equals(t.getTenantId()) && !Boolean.TRUE.equals(t.getDeleted()))
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.UNPROCESSABLE_ENTITY,
@@ -219,9 +271,6 @@ public class MatriculaService {
         }
         long ocupadas = matriculaRepository
                 .countByTenantIdAndTurmaIdAndStatusAndDeletedFalse(tenantId, turmaId, STATUS_ATIVA);
-        if (ignorarId != null) {
-            ocupadas = Math.max(0, ocupadas - 1);
-        }
         if (ocupadas >= capacidade) {
             throw new ResponseStatusException(HttpStatus.CONFLICT,
                     "A turma " + turma.getNome() + " já está lotada: "

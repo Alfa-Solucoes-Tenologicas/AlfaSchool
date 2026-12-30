@@ -11,7 +11,6 @@ import {
   painelStreamUrl,
   normalizarEstadoPainel,
   normalizarRetirada,
-  pareceEndpointAusente,
 } from "../../services/accessApi";
 import "../../styles/access.css";
 
@@ -58,7 +57,7 @@ export function PainelSalaPage() {
   const [retiradas, setRetiradas] = useState([]);
   const [carregando, setCarregando] = useState(true);
   const [erro, setErro] = useState("");
-  const [semBackend, setSemBackend] = useState(false);
+  const [tokenRecusado, setTokenRecusado] = useState(false);
 
   const [agora, setAgora] = useState(() => new Date());
 
@@ -113,14 +112,13 @@ export function PainelSalaPage() {
       setEstado(normalizado);
       setRetiradas(normalizado.retiradas);
       setErro("");
-      setSemBackend(false);
       // Uma retirada já entregue que veio no estado também precisa expirar.
       normalizado.retiradas
         .filter((r) => normalizarStatus(r.status) === "ENTREGUE")
         .forEach((r) => agendarSaida(r.id));
     } catch (err) {
       setErro(err.message || "Falha ao carregar o painel.");
-      setSemBackend(pareceEndpointAusente(err));
+      setTokenRecusado(err.status === 401 || err.status === 403);
       throw err;
     } finally {
       setCarregando(false);
@@ -226,23 +224,28 @@ export function PainelSalaPage() {
     return <TelaCentral icone="RefreshCw" titulo="Carregando painel…" texto="Buscando a fila desta sala." />;
   }
 
-  if (!estado && semBackend) {
-    return (
-      <TelaCentral
-        icone="AlertCircle"
-        titulo="Painel indisponível"
-        texto="O controle de acesso ainda não está publicado neste servidor. A tela volta sozinha assim que o serviço subir."
-      />
-    );
-  }
-
   if (!estado && erro) {
     return (
-      <TelaCentral icone="WifiOff" titulo="Sem comunicação" texto={erro}>
+      <TelaCentral icone="WifiOff" titulo="Não foi possível abrir o painel" texto={erro}>
         <div className="painel-tv-token-form" style={{ justifyContent: "center" }}>
           <button type="button" onClick={reconectarAgora}>
             Tentar de novo
           </button>
+          {tokenRecusado && (
+            <button
+              type="button"
+              onClick={() => {
+                try {
+                  localStorage.removeItem(PAINEL_TOKEN_KEY);
+                } catch {
+                  /* segue só em memória */
+                }
+                window.location.assign(window.location.pathname);
+              }}
+            >
+              Informar outro token
+            </button>
+          )}
         </div>
       </TelaCentral>
     );

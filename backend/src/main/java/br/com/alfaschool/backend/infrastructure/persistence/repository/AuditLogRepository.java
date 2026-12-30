@@ -23,7 +23,10 @@ public interface AuditLogRepository extends JpaRepository<AuditLog, UUID> {
     @Query("SELECT a FROM AuditLog a WHERE a.tenantId = :tenantId " +
            "AND (:action IS NULL OR a.action = :action) " +
            "AND (:entity IS NULL OR a.entity = :entity) " +
+           "AND (:usuario IS NULL OR EXISTS (SELECT 1 FROM UserAccount u WHERE u.id = a.userId " +
+           "     AND u.tenantId = :tenantId AND (LOWER(u.name) LIKE LOWER(CONCAT('%', :usuario, '%')) " +
+           "     OR LOWER(u.email) LIKE LOWER(CONCAT('%', :usuario, '%'))))) " +
            "AND (:from IS NULL OR a.timestamp >= :from) " +
-           "AND (:to IS NULL OR a.timestamp <= :to)")
-    Page<AuditLog> findFiltered(UUID tenantId, String action, String entity, Instant from, Instant to, Pageable pageable);
+           "AND (:to IS NULL OR a.timestamp < :to)")
+    Page<AuditLog> findFiltered(UUID tenantId, String action, String entity, String usuario, Instant from, Instant to, Pageable pageable);
 }

@@ -6,6 +6,7 @@ import { Icon } from "../../components/Icon";
 import { LinhasEstado } from "../../components/access/EstadoLista";
 import { Feedback, Aviso } from "../../components/access/Feedback";
 import { ConfirmarModal } from "../../components/access/ConfirmarModal";
+import { useRefAtual } from "../../hooks/useRefAtual";
 import "../../styles/accessCadastros.css";
 
 const PAGE_SIZE = 20;
@@ -14,6 +15,7 @@ const FORM_VAZIO = { unitId: "", nome: "", descricao: "" };
 export function ZonasPage() {
   const [itens, setItens] = useState([]);
   const [unidades, setUnidades] = useState([]);
+  const [salas, setSalas] = useState(null);
   const [total, setTotal] = useState(0);
   const [pagina, setPagina] = useState(0);
   const [carregando, setCarregando] = useState(true);
@@ -53,10 +55,12 @@ export function ZonasPage() {
     },
     [busca, filtroUnidade]
   );
+  const carregarAtual = useRefAtual(carregar);
 
   useEffect(() => {
     carregar(0);
-    carregarAuxiliar("/unidades?size=200").then(setUnidades);
+    carregarAuxiliar("/unidades", (mensagem) => setFeedback({ tipo: "erro", mensagem })).then(setUnidades);
+    carregarAuxiliar("/access/salas", (mensagem) => setFeedback({ tipo: "erro", mensagem })).then(setSalas);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
@@ -183,7 +187,7 @@ export function ZonasPage() {
               onClick={() => {
                 setBusca("");
                 setFiltroUnidade("");
-                setTimeout(() => carregar(0), 0);
+                setTimeout(() => carregarAtual.current(0), 0);
               }}
             >
               Limpar
@@ -223,7 +227,7 @@ export function ZonasPage() {
                   </td>
                   <td className="td-muted">{item.unidadeNome || nomeUnidade(item.unitId)}</td>
                   <td className="td-muted">{item.descricao || "—"}</td>
-                  <td className="td-muted">{item.totalSalas ?? "—"}</td>
+                  <td className="td-muted">{salas ? salas.filter((x) => x.zonaId === item.id).length : "—"}</td>
                   <td>
                     <div className="ac-linha-acoes">
                       <button className="btn btn-ghost btn-sm" onClick={() => abrirEdicao(item)} title="Editar">

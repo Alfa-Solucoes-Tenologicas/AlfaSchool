@@ -34,7 +34,6 @@ const EDITOR_VAZIO = {
   intervalo: false,
   tipo: "LETIVO",
   descricao: "",
-  unidadeId: "",
   sobrescrever: true,
 };
 
@@ -65,6 +64,8 @@ export function CalendarioPage() {
    * abria sempre vazia.
    */
   const [calendarioId, setCalendarioId] = useState(null);
+  const [calendarioUnidade, setCalendarioUnidade] = useState("");
+  const [criando, setCriando] = useState(false);
   const [semCalendario, setSemCalendario] = useState(false);
 
   const primeiroDia = iso(ano, mes, 1);
@@ -89,16 +90,19 @@ export function CalendarioPage() {
     const escolhido =
       calendarios.find((c) => filtroUnidade && c.unitId === filtroUnidade) ||
       calendarios.find((c) => c.global) ||
-      calendarios[0];
+      // Sem filtro e sem calendário geral, mostra o que existir, com o nome da unidade.
+      (filtroUnidade ? null : calendarios[0]);
 
     if (!escolhido) {
       setCalendarioId(null);
+      setCalendarioUnidade("");
       setRegistros([]);
       setSemCalendario(true);
       setCarregando(false);
       return;
     }
     setCalendarioId(escolhido.id);
+    setCalendarioUnidade(escolhido.unitId || "");
 
     // 2. o mês já vem montado: a API devolve TODOS os dias, com `letivo`
     //    e `cadastrado` resolvidos, não só os que têm marcação.
@@ -119,8 +123,31 @@ export function CalendarioPage() {
   }, [ano, mes, filtroUnidade]);
 
   useEffect(() => {
-    carregarAuxiliar("/unidades?size=200").then(setUnidades);
+    carregarAuxiliar("/unidades", (mensagem) => setFeedback({ tipo: "erro", mensagem })).then(setUnidades);
   }, []);
+
+  const criarCalendario = async () => {
+    setCriando(true);
+    const unidade = unidades.find((u) => u.id === filtroUnidade);
+    const r = await accessApi.post("/access/calendarios", {
+      unitId: filtroUnidade || null,
+      nome: `Calendário ${ano}${unidade ? ` ${unidade.name || unidade.nome}` : ""}`,
+      anoLetivo: ano,
+      ativo: true,
+    });
+    setCriando(false);
+    if (!r.ok) {
+      setFeedback({ tipo: "erro", mensagem: r.erro });
+      return;
+    }
+    setFeedback({ tipo: "sucesso", mensagem: `Calendário de ${ano} criado. Agora marque feriados e recessos.` });
+    carregar();
+  };
+
+  const nomeDaUnidade = (id) => {
+    const u = unidades.find((x) => x.id === id);
+    return u ? u.name || u.nome : "uma unidade";
+  };
 
   const porData = useMemo(() => {
     const m = new Map();
@@ -153,7 +180,6 @@ export function CalendarioPage() {
       data,
       tipo: existente?.tipo || "LETIVO",
       descricao: existente?.descricao || "",
-      unidadeId: existente?.unidadeId || filtroUnidade || "",
     });
   };
 
@@ -166,7 +192,6 @@ export function CalendarioPage() {
       data: primeiroDia,
       dataFim: ultimoDia,
       tipo: "RECESSO",
-      unidadeId: filtroUnidade || "",
     });
   };
 
@@ -255,7 +280,7 @@ export function CalendarioPage() {
           <h1 className="page-title">Calendário Escolar</h1>
           <p className="page-subtitle">Define em quais dias há apuração de permanência</p>
         </div>
-        <button className="btn btn-brand" onClick={abrirIntervalo}>
+        <button className="btn btn-brand" onClick={abrirIntervalo} disabled={!calendarioId}>
           <Icon name="Calendar" size={14} /> Marcar intervalo
         </button>
       </div>
@@ -305,14 +330,28 @@ export function CalendarioPage() {
           {carregando || erro ? (
             <BlocoEstado carregando={carregando} erro={erro} onTentarNovamente={carregar} />
           ) : semCalendario ? (
-            <BlocoEstado
-              icone="Calendar"
-              tituloVazio={`Nenhum calendário para ${ano}`}
-              textoVazio="Cadastre o calendário do ano letivo para marcar feriados, recessos e dias letivos."
-              vazio
-            />
+            <div className="empty-state">
+              <Icon name="Calendar" size={28} />
+              <h3>Nenhum calendário para {ano}</h3>
+              <p>Crie o calendário do ano para marcar feriados, recessos e dias letivos.</p>
+              <button className="btn btn-brand mt-3" onClick={criarCalendario} disabled={criando}>
+                <Icon name="Plus" size={14} /> {criando ? "Criando..." : `Criar calendário de ${ano}`}
+              </button>
+            </div>
           ) : (
             <>
+              <div className="flex items-center gap-2 mb-2" style={{ flexWrap: "wrap" }}>
+                <span className="ac-meta">
+                  {calendarioUnidade
+                    ? `Calendário próprio de ${nomeDaUnidade(calendarioUnidade)}: os dias marcados aqui valem mais que os do calendário geral.`
+                    : "Calendário geral: vale para todas as unidades."}
+                </span>
+                {filtroUnidade && !calendarioUnidade && (
+                  <button className="btn btn-secondary btn-sm" onClick={criarCalendario} disabled={criando}>
+                    {criando ? "Criando..." : `Criar um só para ${nomeDaUnidade(filtroUnidade)}`}
+                  </button>
+                )}
+              </div>
               <div className="ac-cal-grid">
                 {DOW.map((d) => (
                   <div key={d} className="ac-cal-dow">
@@ -481,22 +520,6 @@ export function CalendarioPage() {
                   placeholder="Ex.: Recesso de fim de ano"
                 />
                 {erros.descricao && <span className="form-error">{erros.descricao}</span>}
-              </div>
-
-              <div className="form-field">
-                <label className="form-label" htmlFor="calendario-unidade">Unidade</label>
-                <select id="calendario-unidade"
-                  className="form-select"
-                  value={editor.unidadeId}
-                  onChange={(e) => setEditor((p) => ({ ...p, unidadeId: e.target.value }))}
-                >
-                  <option value="">Todas as unidades</option>
-                  {unidades.map((u) => (
-                    <option key={u.id} value={u.id}>
-                      {u.name || u.nome}
-                    </option>
-                  ))}
-                </select>
               </div>
 
               {editor.intervalo && (

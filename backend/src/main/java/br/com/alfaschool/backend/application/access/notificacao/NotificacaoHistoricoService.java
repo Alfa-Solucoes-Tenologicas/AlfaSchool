@@ -1,5 +1,10 @@
 package br.com.alfaschool.backend.application.access.notificacao;
 
+import br.com.alfaschool.backend.application.access.notificacao.dto.CanalSituacaoResponse;
+import br.com.alfaschool.backend.application.access.notificacao.sender.NotificacaoSender;
+import br.com.alfaschool.backend.application.access.shared.NomesJdbc;
+import br.com.alfaschool.backend.domain.access.notificacao.AccNotificacaoConfig;
+import br.com.alfaschool.backend.infrastructure.persistence.repository.AccNotificacaoConfigRepository;
 import br.com.alfaschool.backend.application.access.notificacao.dto.EnvioResponse;
 import br.com.alfaschool.backend.application.access.notificacao.dto.TesteNotificacaoRequest;
 import br.com.alfaschool.backend.domain.access.notificacao.AccNotificacaoEnvio;
@@ -19,7 +24,9 @@ import org.springframework.web.server.ResponseStatusException;
 
 import java.time.Instant;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.List;
+import java.util.Map;
 import java.util.UUID;
 
 /** Historico de avisos, reenvio manual e disparo de teste. */
@@ -41,10 +48,19 @@ public class NotificacaoHistoricoService {
     private final AccNotificacaoEnvioRepository envioRepository;
     private final EnvioFilaWriter filaWriter;
     private final NotificacaoWorker worker;
+    private final AccNotificacaoConfigRepository configRepository;
+    private final List<NotificacaoSender> senders;
+    private final NomesJdbc nomes;
 
     public NotificacaoHistoricoService(AccNotificacaoEnvioRepository envioRepository,
                                        EnvioFilaWriter filaWriter,
-                                       NotificacaoWorker worker) {
+                                       NotificacaoWorker worker,
+                                       AccNotificacaoConfigRepository configRepository,
+                                       List<NotificacaoSender> senders,
+                                       NomesJdbc nomes) {
+        this.configRepository = configRepository;
+        this.senders = senders;
+        this.nomes = nomes;
         this.envioRepository = envioRepository;
         this.filaWriter = filaWriter;
         this.worker = worker;
@@ -84,7 +100,26 @@ public class NotificacaoHistoricoService {
             return cb.and(ps.toArray(new Predicate[0]));
         };
 
-        return envioRepository.findAll(spec, pageable).map(EnvioResponse::from);
+        Page<AccNotificacaoEnvio> pagina = envioRepository.findAll(spec, pageable);
+        Map<UUID, String> alunos = nomes.alunos(tenantId,
+                pagina.getContent().stream().map(AccNotificacaoEnvio::getAlunoId).toList());
+        return pagina.map(e -> EnvioResponse.from(e)
+                .comAluno(e.getAlunoId() == null ? null : alunos.get(e.getAlunoId())));
+    }
+
+    /** Situacao de cada canal, configurado ou nao: sem configuracao tambem se "envia", simulado. */
+    public List<CanalSituacaoResponse> canais() {
+        UUID tenantId = tenantObrigatorio();
+        List<AccNotificacaoConfig> configs = configRepository.findByTenantIdAndDeletedFalseOrderByCanalAsc(tenantId);
+        return Arrays.stream(CanalNotificacao.values()).map(canal -> {
+            AccNotificacaoConfig config = configs.stream()
+                    .filter(c -> c.getCanal() == canal).findFirst().orElse(null);
+            // O worker so' enxerga config ATIVA; aqui vale a mesma regra.
+            AccNotificacaoConfig emUso = config != null && config.isAtivo() ? config : null;
+            String motivo = senders.stream().filter(s -> s.canal() == canal).findFirst()
+                    .map(s -> s.motivoSimulacao(emUso)).orElse(null);
+            return new CanalSituacaoResponse(canal, config != null, emUso != null, motivo != null, motivo);
+        }).toList();
     }
 
     public EnvioResponse buscar(UUID id) {
@@ -99,16 +134,22 @@ public class NotificacaoHistoricoService {
     @Transactional
     public EnvioResponse reenviar(UUID id) {
         AccNotificacaoEnvio envio = carregar(id);
-        if (envio.getStatus() == StatusEnvio.ENVIADO) {
+        if (envio.getStatus() == StatusEnvio.ENVIADO && !EnvioResponse.simulado(envio)) {
             throw new ResponseStatusException(HttpStatus.CONFLICT,
                     "Este aviso já foi entregue; reenviar duplicaria a mensagem para a família");
         }
         if (envio.getStatus() == StatusEnvio.ENVIANDO) {
             throw new ResponseStatusException(HttpStatus.CONFLICT, "Este aviso está sendo enviado agora");
         }
-        filaWriter.reabrir(envio.getId());
+        if (!EnvioResponse.dentroDaJanela(envio)) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT,
+                    "Este aviso tem mais de 24 horas e perdeu a validade. Fale com a família por outro meio");
+        }
+        // O estado devolvido e' o de "na fila": quem envia e' o worker, em
+        // outra thread. Reler aqui traria a copia velha desta sessao.
+        AccNotificacaoEnvio reaberto = filaWriter.reabrir(envio.getId()).orElse(envio);
         worker.processar(envio.getId());
-        return EnvioResponse.from(carregar(id));
+        return EnvioResponse.from(reaberto);
     }
 
     /**

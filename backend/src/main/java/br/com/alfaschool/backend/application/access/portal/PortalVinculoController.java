@@ -1,5 +1,9 @@
 package br.com.alfaschool.backend.application.access.portal;
 
+import br.com.alfaschool.backend.application.access.portal.dto.PortalVinculoDtos;
+import br.com.alfaschool.backend.shared.web.Paginacao;
+import org.springframework.data.domain.Page;
+import org.springframework.web.bind.annotation.RequestParam;
 import br.com.alfaschool.backend.shared.response.ApiResponse;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.NotNull;
@@ -38,6 +42,29 @@ public class PortalVinculoController {
     public ResponseEntity<ApiResponse<Object>> pendentes() {
         return ResponseEntity.ok(ApiResponse.of(200, "Responsáveis sem acesso vinculado",
                 service.pendentes()));
+    }
+
+    @GetMapping
+    @PreAuthorize("isAuthenticated() and @moduloGuard.has('ACCESS') "
+            + "and hasAuthority('PERM_USUARIOS_GERIR')")
+    public ResponseEntity<ApiResponse<Page<PortalVinculoDtos.AcessoResponsavel>>> listar(
+            @RequestParam(required = false) String q,
+            @RequestParam(required = false) String situacao,
+            @RequestParam(defaultValue = "0") int page,
+            @RequestParam(defaultValue = "20") int size) {
+        return ResponseEntity.ok(ApiResponse.of(200, "Acessos ao portal listados",
+                service.listar(q, situacao, Paginacao.de(page, size))));
+    }
+
+    /** Cria o usuario, da' o perfil Responsavel e vincula. A senha so' aparece nesta resposta. */
+    @PostMapping("/acesso")
+    @PreAuthorize("isAuthenticated() and @moduloGuard.has('ACCESS') "
+            + "and hasAuthority('PERM_USUARIOS_GERIR')")
+    public ResponseEntity<ApiResponse<PortalVinculoDtos.AcessoCriadoResponse>> criarAcesso(
+            @Valid @RequestBody PortalVinculoDtos.CriarAcessoRequest req) {
+        return ResponseEntity.status(org.springframework.http.HttpStatus.CREATED)
+                .body(ApiResponse.of(201, "Acesso criado. A senha provisória só aparece agora.",
+                        service.criarAcesso(req)));
     }
 
     @PostMapping

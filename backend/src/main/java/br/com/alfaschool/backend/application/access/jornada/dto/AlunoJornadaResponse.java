@@ -16,20 +16,21 @@ public record AlunoJornadaResponse(
         LocalDate vigenciaFim,
         String observacao,
         Instant createdAt,
-        Instant updatedAt
+        Instant updatedAt,
+        String turmaNome
 ) {
     public static AlunoJornadaResponse from(AccAlunoJornada v) {
-        return from(v, null, null);
+        return from(v, null, null, null);
     }
 
     /**
      * A tela lista alunos e jornadas diferentes em cada linha. Sem os nomes
      * resolvidos aqui, as duas colunas principais mostrariam UUID.
      */
-    public static AlunoJornadaResponse from(AccAlunoJornada v, String alunoNome, String jornadaNome) {
+    public static AlunoJornadaResponse from(AccAlunoJornada v, String alunoNome, String jornadaNome, String turmaNome) {
         return new AlunoJornadaResponse(v.getId(), v.getAlunoId(), alunoNome,
                 v.getJornadaId(), jornadaNome,
                 v.getVigenciaInicio(), v.getVigenciaFim(), v.getObservacao(),
-                v.getCreatedAt(), v.getUpdatedAt());
+                v.getCreatedAt(), v.getUpdatedAt(), turmaNome);
     }
 }

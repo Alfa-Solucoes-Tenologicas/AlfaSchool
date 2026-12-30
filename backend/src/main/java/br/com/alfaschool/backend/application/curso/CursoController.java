@@ -29,10 +29,11 @@ public class CursoController {
     @PreAuthorize("isAuthenticated() and hasAuthority('PERM_TURMAS_VER')")
     public ResponseEntity<ApiResponse<Page<CursoResponse>>> list(
             @RequestParam(required = false) String q,
+            @RequestParam(required = false) String modalidade,
             @RequestParam(defaultValue = "0") int page,
             @RequestParam(defaultValue = "20") int size) {
         Pageable pageable = Paginacao.de(page, size, Sort.by("nome").ascending());
-        return ResponseEntity.ok(ApiResponse.of(200, "Cursos listados com sucesso", cursoService.list(q, pageable)));
+        return ResponseEntity.ok(ApiResponse.of(200, "Cursos listados com sucesso", cursoService.list(q, modalidade, pageable)));
     }
 
     @GetMapping("/{id}")

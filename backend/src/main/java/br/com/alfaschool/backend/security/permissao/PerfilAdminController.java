@@ -38,7 +38,9 @@ public class PerfilAdminController {
 
     /** Catalogo completo, agrupado por area, para montar a matriz. */
     @GetMapping("/catalogo")
-    @PreAuthorize("isAuthenticated() and hasAuthority('PERM_PERFIS_GERIR')")
+    // USUARIOS_GERIR tambem: a janela de permissoes extras de uma pessoa usa
+    // o mesmo catalogo e abria vazia para quem nao edita perfis.
+    @PreAuthorize("isAuthenticated() and hasAnyAuthority('PERM_PERFIS_GERIR','PERM_USUARIOS_GERIR')")
     public ResponseEntity<ApiResponse<Object>> catalogo() {
         return ResponseEntity.ok(ApiResponse.of(200, "Catálogo de permissões", service.catalogo()));
     }

@@ -1978,3 +1978,58 @@ body {
 .saas-linha-suspensa td { opacity: 0.7; }
 .saas-linha-suspensa:hover td { opacity: 1; }
 .saas-entrar { color: var(--color-brand); }
+
+/* ── Resultado de ação ─────────────────────────────────────────────────────
+   Acima do modal (500): o erro de salvar precisa ser visto com o formulário
+   aberto. Fundo opaco porque passa por cima de tabela e de texto. */
+.ac-aviso.ac-aviso-dismiss.ac-aviso-flutuante {
+  position: fixed;
+  top: 16px;
+  right: 16px;
+  z-index: 1100;
+  width: min(420px, calc(100vw - 32px));
+  background-color: var(--color-bg-2);
+  background-image: linear-gradient(var(--aviso-tinta, transparent), var(--aviso-tinta, transparent));
+  box-shadow: var(--shadow-md);
+}
+.ac-aviso-flutuante.ac-aviso-erro    { --aviso-tinta: var(--color-danger-dim); }
+.ac-aviso-flutuante.ac-aviso-sucesso { --aviso-tinta: var(--color-success-dim); }
+.ac-aviso-flutuante.ac-aviso-alerta  { --aviso-tinta: var(--color-warning-dim); }
+.ac-aviso-flutuante.ac-aviso-info    { --aviso-tinta: var(--color-info-dim); }
+.ac-aviso-flutuante .ac-aviso-texto  { color: var(--color-text); }
+
+/* Formulário em modo consulta: legível, não apagado como campo desabilitado. */
+.so-leitura { border: 0; padding: 0; margin: 0; min-width: 0; }
+.so-leitura:disabled .form-input,
+.so-leitura:disabled .form-select,
+.so-leitura:disabled .form-textarea { opacity: 1; cursor: default; }
+
+.carregando-tela { display: grid; place-items: center; min-height: 40vh; color: var(--color-text-2); }
+
+.busca-item {
+  display: block;
+  width: 100%;
+  padding: 8px 16px;
+  color: var(--color-text);
+  text-decoration: none;
+  font-size: 14px;
+}
+.busca-item:hover, .busca-item:focus-visible { background: var(--color-bg-3); }
+
+.escolha-escola { display: flex; flex-direction: column; gap: 8px; }
+.escolha-escola .btn { justify-content: flex-start; }
+
+.header-user-texto { display: flex; flex-direction: column; }
+
+/* ── Topo no celular ── nome e perfil saem (estao no Meu Perfil) e o titulo
+   encolhe com reticencias; sem isso o topo empurrava a pagina para o lado. */
+@media (max-width: 860px) {
+  .header-left { min-width: 0; flex: 1 1 auto; }
+  .header-title { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .header-right { flex-shrink: 0; }
+  .sidebar-collapse-toggle { display: none; }
+}
+@media (max-width: 640px) {
+  .header-user-texto { display: none; }
+  .kpi-grid > * { min-width: 0; }
+}

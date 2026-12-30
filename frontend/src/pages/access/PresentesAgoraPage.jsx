@@ -1,8 +1,8 @@
 import { useState, useEffect, useCallback, useMemo } from "react";
-import { accessApi, carregarAuxiliar, comoLista, qs } from "../../services/accessCadastrosApi";
+import { accessApi, carregarEstrutura, comoLista, comoTotal, qs } from "../../services/accessCadastrosApi";
 import { Icon } from "../../components/Icon";
 import { LinhasEstado } from "../../components/access/EstadoLista";
-import { Feedback } from "../../components/access/Feedback";
+import { Feedback, Aviso } from "../../components/access/Feedback";
 import { exportarCsv } from "../../utils/exportCsv";
 import { formatarHora, formatarDuracao, minutosDesde } from "../../utils/tempo";
 import "../../styles/accessCadastros.css";
@@ -15,6 +15,9 @@ export function PresentesAgoraPage() {
   const [salas, setSalas] = useState([]);
   const [carregando, setCarregando] = useState(true);
   const [erro, setErro] = useState("");
+  const [erroFiltros, setErroFiltros] = useState("");
+  const [total, setTotal] = useState(0);
+  const [desatualizado, setDesatualizado] = useState(false);
   const [atualizadoEm, setAtualizadoEm] = useState(null);
 
   const [filtroTurma, setFiltroTurma] = useState("");
@@ -28,11 +31,15 @@ export function PresentesAgoraPage() {
       const r = await accessApi.get(`/access/permanencia/hoje?${qs({ turmaId: filtroTurma, salaId: filtroSala, page: 0, size: 200 })}`);
       if (r.ok) {
         setItens(comoLista(r.data));
+        setTotal(comoTotal(r.data));
         setErro("");
+        setDesatualizado(false);
         setAtualizadoEm(new Date());
       } else if (!silencioso) {
         setItens([]);
         setErro(r.erro);
+      } else {
+        setDesatualizado(true);
       }
       setCarregando(false);
     },
@@ -46,8 +53,10 @@ export function PresentesAgoraPage() {
   }, [filtroTurma, filtroSala]);
 
   useEffect(() => {
-    carregarAuxiliar("/turmas?size=300").then(setTurmas);
-    carregarAuxiliar("/access/salas?size=300").then(setSalas);
+    carregarEstrutura(setErroFiltros).then((e) => {
+      setTurmas(e.turmas);
+      setSalas(e.salas);
+    });
   }, []);
 
   useEffect(() => {
@@ -115,12 +124,22 @@ export function PresentesAgoraPage() {
         </p>
       </div>
 
-      {erro && <Feedback tipo="erro" mensagem={erro} />}
+      {desatualizado && (
+        <Aviso tipo="alerta">
+          A última atualização falhou. A lista abaixo é a de {atualizadoEm ? formatarHora(atualizadoEm.toISOString()) : "antes"}.
+        </Aviso>
+      )}
+      {erroFiltros && <Feedback tipo="erro" mensagem={`Filtros indisponíveis: ${erroFiltros}`} />}
+      {!erro && total > itens.length && (
+        <Aviso tipo="alerta">
+          Mostrando {itens.length} de {total} presentes. Filtre por turma ou sala para ver os demais.
+        </Aviso>
+      )}
 
       <div className="kpi-grid mb-4">
         <div className="kpi-card">
           <div className="kpi-label">Alunos presentes</div>
-          <div className="kpi-value">{carregando ? "—" : filtrados.length}</div>
+          <div className="kpi-value">{carregando || erro ? "—" : busca.trim() ? filtrados.length : total}</div>
         </div>
         {porTurma.slice(0, 3).map(([nome, qtd]) => (
           <div className="kpi-card" key={nome}>
@@ -136,13 +155,14 @@ export function PresentesAgoraPage() {
             <div className="form-field" style={{ flex: 1 }}>
               <input
                 className="form-input"
+                aria-label="Buscar aluno na lista"
                 placeholder="Buscar aluno na lista..."
                 value={busca}
                 onChange={(e) => setBusca(e.target.value)}
               />
             </div>
             <div className="form-field">
-              <select className="form-select" value={filtroTurma} onChange={(e) => setFiltroTurma(e.target.value)}>
+              <select className="form-select" aria-label="Turma" value={filtroTurma} onChange={(e) => setFiltroTurma(e.target.value)}>
                 <option value="">Todas as turmas</option>
                 {turmas.map((t) => (
                   <option key={t.id} value={t.id}>
@@ -152,7 +172,7 @@ export function PresentesAgoraPage() {
               </select>
             </div>
             <div className="form-field">
-              <select className="form-select" value={filtroSala} onChange={(e) => setFiltroSala(e.target.value)}>
+              <select className="form-select" aria-label="Sala" value={filtroSala} onChange={(e) => setFiltroSala(e.target.value)}>
                 <option value="">Todas as salas</option>
                 {salas.map((s) => (
                   <option key={s.id} value={s.id}>

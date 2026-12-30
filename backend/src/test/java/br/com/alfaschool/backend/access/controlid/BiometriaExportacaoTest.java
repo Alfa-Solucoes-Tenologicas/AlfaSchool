@@ -56,6 +56,8 @@ class BiometriaExportacaoTest {
     private FotoStorage fotos;
     private DeviceUserIdService deviceUserIds;
     private ControlIdClient client;
+    private final br.com.alfaschool.backend.application.access.shared.NomesJdbc nomes =
+            org.mockito.Mockito.mock(br.com.alfaschool.backend.application.access.shared.NomesJdbc.class);
     private FaceService service;
 
     private UUID tenantId;
@@ -82,7 +84,7 @@ class BiometriaExportacaoTest {
         client = mock(ControlIdClient.class);
         salvos.clear();
 
-        service = new FaceService(faces, sincronizacoes, dispositivos, fotos, deviceUserIds, client);
+        service = new FaceService(faces, sincronizacoes, dispositivos, fotos, deviceUserIds, client, nomes);
 
         tenantId = UUID.randomUUID();
         dispositivoId = UUID.randomUUID();
@@ -337,5 +339,43 @@ class BiometriaExportacaoTest {
 
         assertThat(primeiro).isEqualTo(DeviceUserIdService.PRIMEIRO_ID);
         assertThat(primeiro).isGreaterThan(1L);
+    }
+
+    // =================================================================
+    // Cadastro
+    // =================================================================
+
+    private br.com.alfaschool.backend.application.access.biometria.dto.CadastroFaceRequest pedido(
+            UUID titular, boolean consentimento) {
+        return new br.com.alfaschool.backend.application.access.biometria.dto.CadastroFaceRequest(
+                TitularTipo.ALUNO, titular, "data:image/jpeg;base64,"
+                + java.util.Base64.getEncoder().encodeToString(jpegDeTeste()),
+                "CONSENTIMENTO", consentimento, "v1", "TERMO_PAPEL", "Mae");
+    }
+
+    @Test
+    @DisplayName("titular de outra escola nao ganha face")
+    void titularDeOutraEscolaERecusado() {
+        UUID titular = UUID.randomUUID();
+        when(nomes.alunos(any(), any())).thenReturn(java.util.Map.of());
+
+        assertThatThrownBy(() -> service.cadastrar(tenantId, pedido(titular, true)))
+                .isInstanceOf(org.springframework.web.server.ResponseStatusException.class);
+        org.mockito.Mockito.verify(faces, org.mockito.Mockito.never()).save(any());
+    }
+
+    @Test
+    @DisplayName("desmarcar o consentimento num recadastro nao vale como revogacao")
+    void desmarcarConsentimentoNaoRevogaEmSilencio() {
+        AccFace f = face("CONSENTIMENTO", true);
+        when(nomes.alunos(any(), any())).thenReturn(java.util.Map.of(f.getTitularId(), "Bia"));
+        when(faces.findByTenantIdAndTitularTipoAndTitularIdAndDeletedFalse(any(), any(), any()))
+                .thenReturn(Optional.of(f));
+
+        assertThatThrownBy(() -> service.cadastrar(tenantId, pedido(f.getTitularId(), false)))
+                .isInstanceOf(org.springframework.web.server.ResponseStatusException.class)
+                .satisfies(e -> assertThat(((org.springframework.web.server.ResponseStatusException) e)
+                        .getStatusCode().value()).isEqualTo(409));
+        assertThat(f.isConsentimentoObtido()).isTrue();
     }
 }

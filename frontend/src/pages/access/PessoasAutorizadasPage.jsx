@@ -8,6 +8,9 @@ import { LinhasEstado } from "../../components/access/EstadoLista";
 import { Feedback, Aviso } from "../../components/access/Feedback";
 import { ConfirmarModal } from "../../components/access/ConfirmarModal";
 import { SwitchCampo } from "../../components/access/SwitchCampo";
+import { useRefAtual } from "../../hooks/useRefAtual";
+import { CampoFoto } from "../../components/access/CampoFoto";
+import { SePermitido } from "../../components/SePermitido";
 import "../../styles/accessCadastros.css";
 import { somenteDigitos, formatarCpf, cpfValido } from "../../utils/documento";
 
@@ -25,7 +28,7 @@ const FORM_VAZIO = {
   parentesco: "",
   telefone: "",
   email: "",
-  fotoKey: "",
+  foto: null, // null = não mexeu; "" = remover; data-URI = foto nova
   observacoes: "",
   podeRetirar: true,
   podeAcessarPortal: false,
@@ -76,6 +79,7 @@ export function PessoasAutorizadasPage() {
     },
     [busca, filtroPermissao]
   );
+  const carregarAtual = useRefAtual(carregar);
 
   useEffect(() => {
     carregar(0);
@@ -99,7 +103,7 @@ export function PessoasAutorizadasPage() {
       parentesco: item.parentesco || "",
       telefone: item.telefone || "",
       email: item.email || "",
-      fotoKey: item.fotoKey || "",
+      foto: null,
       observacoes: item.observacoes || "",
       podeRetirar: !!item.podeRetirar,
       podeAcessarPortal: !!item.podeAcessarPortal,
@@ -114,8 +118,9 @@ export function PessoasAutorizadasPage() {
   const validar = () => {
     const e = {};
     if (!form.nome.trim()) e.nome = "Informe o nome completo.";
-    if (!form.cpf.trim()) e.cpf = "O CPF identifica a pessoa na portaria.";
-    else if (!cpfValido(form.cpf)) e.cpf = "CPF inválido.";
+    // Pedido vindo do portal pode ter só o RG: exigir CPF impedia editar a pessoa.
+    if (!form.cpf.trim() && !form.rg.trim()) e.cpf = "Informe o CPF ou o RG: é o que a portaria confere.";
+    else if (form.cpf.trim() && !cpfValido(form.cpf)) e.cpf = "CPF inválido.";
     if (form.email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(form.email)) e.email = "E-mail inválido.";
     if (form.podeAcessarPortal && !form.email) e.email = "Para acessar o portal é preciso um e-mail — é o login dela.";
     if (form.recebeNotificacao && !form.email && !form.telefone)
@@ -130,12 +135,12 @@ export function PessoasAutorizadasPage() {
     setErroForm("");
     const corpo = {
       nome: form.nome.trim(),
-      cpf: somenteDigitos(form.cpf),
+      cpf: somenteDigitos(form.cpf) || null,
       rg: form.rg.trim() || null,
       parentesco: form.parentesco || null,
       telefone: form.telefone.trim() || null,
       email: form.email.trim() || null,
-      fotoKey: form.fotoKey.trim() || null,
+      foto: form.foto,
       observacoes: form.observacoes.trim() || null,
       podeRetirar: form.podeRetirar,
       podeAcessarPortal: form.podeAcessarPortal,
@@ -187,9 +192,11 @@ export function PessoasAutorizadasPage() {
           <h1 className="page-title">Pessoas Autorizadas</h1>
           <p className="page-subtitle">Cadastro de quem se relaciona com a escola na retirada e no portal</p>
         </div>
-        <button className="btn btn-brand" onClick={abrirNovo}>
-          <Icon name="UserPlus" size={14} /> Nova Pessoa
-        </button>
+        <SePermitido perm="ACESSO_AUTORIZACOES_GERIR">
+          <button className="btn btn-brand" onClick={abrirNovo}>
+            <Icon name="UserPlus" size={14} /> Nova Pessoa
+          </button>
+        </SePermitido>
       </div>
 
       <Aviso tipo="alerta" titulo="As três permissões são independentes">
@@ -232,7 +239,7 @@ export function PessoasAutorizadasPage() {
               onClick={() => {
                 setBusca("");
                 setFiltroPermissao("");
-                setTimeout(() => carregar(0), 0);
+                setTimeout(() => carregarAtual.current(0), 0);
               }}
             >
               Limpar
@@ -275,7 +282,7 @@ export function PessoasAutorizadasPage() {
                       <strong>{item.nome}</strong>
                     </div>
                   </td>
-                  <td className="td-muted ac-mono">{formatarCpf(item.cpf)}</td>
+                  <td className="td-muted ac-mono">{item.cpf ? formatarCpf(item.cpf) : item.rg ? `RG ${item.rg}` : "—"}</td>
                   <td className="td-muted">{item.parentesco || "—"}</td>
                   <td className="td-muted">
                     {item.telefone || "—"}
@@ -294,21 +301,23 @@ export function PessoasAutorizadasPage() {
                     </span>
                   </td>
                   <td>
-                    <div className="ac-linha-acoes">
-                      <button className="btn btn-ghost btn-sm" onClick={() => abrirEdicao(item)} title="Editar">
-                        <Icon name="Edit" size={13} />
-                      </button>
-                      <button
-                        className="btn btn-ghost btn-sm text-danger"
-                        onClick={() => {
-                          setErroExcluir("");
-                          setExcluirId(item.id);
-                        }}
-                        title="Excluir"
-                      >
-                        <Icon name="Trash" size={13} />
-                      </button>
-                    </div>
+                    <SePermitido perm="ACESSO_AUTORIZACOES_GERIR">
+                      <div className="ac-linha-acoes">
+                        <button className="btn btn-ghost btn-sm" onClick={() => abrirEdicao(item)} title="Editar">
+                          <Icon name="Edit" size={13} />
+                        </button>
+                        <button
+                          className="btn btn-ghost btn-sm text-danger"
+                          onClick={() => {
+                            setErroExcluir("");
+                            setExcluirId(item.id);
+                          }}
+                          title="Excluir"
+                        >
+                          <Icon name="Trash" size={13} />
+                        </button>
+                      </div>
+                    </SePermitido>
                   </td>
                 </tr>
               ))}
@@ -352,7 +361,7 @@ export function PessoasAutorizadasPage() {
               {erros.nome && <span className="form-error">{erros.nome}</span>}
             </div>
             <div className="form-field">
-              <label className="form-label required" htmlFor="pessoasautorizadas-cpf">CPF</label>
+              <label className="form-label" htmlFor="pessoasautorizadas-cpf">CPF</label>
               <input id="pessoasautorizadas-cpf"
                 className={`form-input ${erros.cpf ? "error" : ""}`}
                 value={form.cpf}
@@ -366,7 +375,7 @@ export function PessoasAutorizadasPage() {
               {erros.cpf ? (
                 <span className="form-error">{erros.cpf}</span>
               ) : (
-                <span className="form-hint">É o documento conferido na portaria.</span>
+                <span className="form-hint">Documento conferido na portaria. Sem CPF, preencha o RG.</span>
               )}
             </div>
           </div>
@@ -411,14 +420,18 @@ export function PessoasAutorizadasPage() {
               {erros.email && <span className="form-error">{erros.email}</span>}
             </div>
             <div className="form-field">
-              <label className="form-label" htmlFor="pessoasautorizadas-foto-key">Foto (URL)</label>
-              <input id="pessoasautorizadas-foto-key"
-                className="form-input"
-                value={form.fotoKey}
-                onChange={campo("fotoKey")}
-                placeholder="https://..."
+              <label className="form-label" htmlFor="pessoasautorizadas-foto">Foto</label>
+              <CampoFoto
+                id="pessoasautorizadas-foto"
+                foto={form.foto ?? editando?.fotoUrl}
+                nome={form.nome}
+                onFoto={(foto) => setForm((p) => ({ ...p, foto }))}
+                onRemover={() => setForm((p) => ({ ...p, foto: "" }))}
               />
-              <span className="form-hint">A portaria compara a foto com quem está na frente dela.</span>
+              <span className="form-hint">
+                A portaria compara a foto com quem está na frente dela. O cadastro facial no leitor é
+                outro, feito em Biometria.
+              </span>
             </div>
           </div>
 

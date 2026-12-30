@@ -1,6 +1,5 @@
 import { useState, useEffect, useCallback } from "react";
-import { accessApi, carregarAuxiliar, comoLista, comoTotal, qs } from "../../services/accessCadastrosApi";
-import { useAuth } from "../../contexts/AuthContext";
+import { accessApi, comoLista, comoTotal, qs } from "../../services/accessCadastrosApi";
 import { Modal } from "../../components/Modal";
 import { Pagination } from "../../components/Pagination";
 import { Icon } from "../../components/Icon";
@@ -8,15 +7,16 @@ import { LinhasEstado } from "../../components/access/EstadoLista";
 import { Feedback, Aviso } from "../../components/access/Feedback";
 import { ConfirmarModal } from "../../components/access/ConfirmarModal";
 import { formatarData, hojeIso } from "../../utils/tempo";
+import { useRefAtual } from "../../hooks/useRefAtual";
+import { SeletorAluno } from "../../components/SeletorAluno";
+import { FiltroAluno } from "../../components/access/FiltroAluno";
+import { usePermissao } from "../../hooks/usePermissao";
 import "../../styles/accessCadastros.css";
 
 const PAGE_SIZE = 20;
 
-/** Quem pode abrir o documento anexado à medida judicial. */
-const PAPEIS_DOCUMENTO = ["SUPER_ADMIN", "ADMIN", "DIRETOR", "COORDENADOR", "SECRETARIA"];
-
-const FORM_VAZIO = {
-  alunoId: "",
+const formVazio = () => ({
+  aluno: null,
   pessoaNome: "",
   pessoaCpf: "",
   numeroProcesso: "",
@@ -26,26 +26,26 @@ const FORM_VAZIO = {
   documentoUrl: "",
   observacoes: "",
   ativa: true,
-};
+});
 
 export function RestricoesPage() {
-  const { user } = useAuth();
-  const podeVerDocumentoPorPapel = (user?.roles || []).some((r) => PAPEIS_DOCUMENTO.includes(r));
+  // Abrir o documento, registrar e encerrar pedem a mesma permissão na API.
+  const { pode } = usePermissao();
+  const gere = pode("ACESSO_RESTRICOES_GERIR");
 
   const [itens, setItens] = useState([]);
-  const [alunos, setAlunos] = useState([]);
   const [total, setTotal] = useState(0);
   const [pagina, setPagina] = useState(0);
   const [carregando, setCarregando] = useState(true);
   const [erro, setErro] = useState("");
 
-  const [filtroAluno, setFiltroAluno] = useState("");
+  const [filtroAluno, setFiltroAluno] = useState(null);
   const [filtroSituacao, setFiltroSituacao] = useState("");
   const [busca, setBusca] = useState("");
 
   const [modalAberto, setModalAberto] = useState(false);
   const [editando, setEditando] = useState(null);
-  const [form, setForm] = useState(FORM_VAZIO);
+  const [form, setForm] = useState(formVazio);
   const [erros, setErros] = useState({});
   const [salvando, setSalvando] = useState(false);
   const [erroForm, setErroForm] = useState("");
@@ -63,7 +63,7 @@ export function RestricoesPage() {
         `/access/restricoes?${qs({
           page: p,
           size: PAGE_SIZE,
-          alunoId: filtroAluno,
+          alunoId: filtroAluno?.id,
           situacao: filtroSituacao,
           q: busca,
         })}`
@@ -81,18 +81,17 @@ export function RestricoesPage() {
     },
     [filtroAluno, filtroSituacao, busca]
   );
+  const carregarAtual = useRefAtual(carregar);
 
   useEffect(() => {
     carregar(0);
-    carregarAuxiliar("/alunos?size=500").then(setAlunos);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  const nomeAluno = (id) => alunos.find((a) => a.id === id)?.nome || "—";
 
   const abrirNovo = () => {
     setEditando(null);
-    setForm(FORM_VAZIO);
+    setForm(formVazio());
     setErros({});
     setErroForm("");
     setModalAberto(true);
@@ -101,7 +100,7 @@ export function RestricoesPage() {
   const abrirEdicao = (item) => {
     setEditando(item);
     setForm({
-      alunoId: item.alunoId || "",
+      aluno: { id: item.alunoId, nome: item.alunoNome || "Aluno" },
       pessoaNome: item.pessoaNome || "",
       pessoaCpf: item.pessoaCpf || "",
       numeroProcesso: item.numeroProcesso || "",
@@ -119,13 +118,15 @@ export function RestricoesPage() {
 
   const validar = () => {
     const e = {};
-    if (!form.alunoId) e.alunoId = "Selecione o aluno protegido pela medida.";
+    if (!form.aluno) e.alunoId = "Selecione o aluno protegido pela medida.";
     if (!form.pessoaNome.trim()) e.pessoaNome = "Informe o nome de quem está impedido.";
     if (!form.numeroProcesso.trim()) e.numeroProcesso = "O número do processo é o que sustenta o bloqueio.";
     if (!form.orgaoEmissor.trim()) e.orgaoEmissor = "Informe a vara ou o órgão que expediu a medida.";
     if (!form.dataInicio) e.dataInicio = "Informe a data de início da vigência.";
     if (form.dataFim && form.dataInicio && form.dataFim < form.dataInicio)
       e.dataFim = "O fim não pode ser anterior ao início.";
+    if (form.documentoUrl.trim() && !/^https?:\/\//i.test(form.documentoUrl.trim()))
+      e.documentoUrl = "Informe um endereço que comece com https://";
     setErros(e);
     return Object.keys(e).length === 0;
   };
@@ -146,6 +147,10 @@ export function RestricoesPage() {
       setFeedback({ tipo: "erro", mensagem: "O documento não está disponível." });
       return;
     }
+    if (!/^https?:\/\//i.test(url)) {
+      setFeedback({ tipo: "erro", mensagem: `O documento não é um endereço que abra no navegador: ${url}` });
+      return;
+    }
     window.open(url, "_blank", "noreferrer");
   };
 
@@ -155,7 +160,7 @@ export function RestricoesPage() {
     setErroForm("");
     const observacoes = form.observacoes.trim();
     const corpo = {
-      alunoId: form.alunoId,
+      alunoId: form.aluno.id,
       pessoaNome: form.pessoaNome.trim(),
       pessoaCpf: form.pessoaCpf.replace(/\D/g, "") || null,
       // Esta tela e' so' de medida judicial; a restricao administrativa
@@ -215,9 +220,11 @@ export function RestricoesPage() {
           <h1 className="page-title">Restrições Judiciais</h1>
           <p className="page-subtitle">Medidas que impedem a aproximação ou a retirada do aluno</p>
         </div>
-        <button className="btn btn-brand" onClick={abrirNovo}>
-          <Icon name="Plus" size={14} /> Registrar Restrição
-        </button>
+        {gere && (
+          <button className="btn btn-brand" onClick={abrirNovo}>
+            <Icon name="Plus" size={14} /> Registrar Restrição
+          </button>
+        )}
       </div>
 
       <Aviso tipo="erro" titulo="A restrição prevalece sobre qualquer autorização" icone="Shield">
@@ -240,16 +247,7 @@ export function RestricoesPage() {
                 onKeyDown={(e) => e.key === "Enter" && carregar(0)}
               />
             </div>
-            <div className="form-field">
-              <select className="form-select" value={filtroAluno} onChange={(e) => setFiltroAluno(e.target.value)}>
-                <option value="">Todos os alunos</option>
-                {alunos.map((a) => (
-                  <option key={a.id} value={a.id}>
-                    {a.nome}
-                  </option>
-                ))}
-              </select>
-            </div>
+            <FiltroAluno aluno={filtroAluno} onEscolher={setFiltroAluno} />
             <div className="form-field">
               <select
                 className="form-select"
@@ -268,9 +266,9 @@ export function RestricoesPage() {
               className="btn btn-secondary"
               onClick={() => {
                 setBusca("");
-                setFiltroAluno("");
+                setFiltroAluno(null);
                 setFiltroSituacao("");
-                setTimeout(() => carregar(0), 0);
+                setTimeout(() => carregarAtual.current(0), 0);
               }}
             >
               Limpar
@@ -307,11 +305,10 @@ export function RestricoesPage() {
             {!carregando &&
               !erro &&
               itens.map((item) => {
-                const podeVerDocumento = item.documentoVisivel ?? podeVerDocumentoPorPapel;
                 return (
                   <tr key={item.id}>
                     <td>
-                      <strong>{item.alunoNome || nomeAluno(item.alunoId)}</strong>
+                      <strong>{item.alunoNome || "—"}</strong>
                     </td>
                     <td>{item.pessoaNome}</td>
                     <td className="td-muted ac-mono">{item.numeroProcesso}</td>
@@ -321,13 +318,13 @@ export function RestricoesPage() {
                     </td>
                     <td>
                       <span className={`badge ${vigente(item) ? "badge-danger" : "badge-secondary"}`}>
-                        {vigente(item) ? "Vigente — bloqueia" : "Encerrada"}
+                        {vigente(item) ? "Vigente, bloqueia" : item.ativo !== false && item.vigenciaInicio > hojeIso() ? "Ainda não começou" : "Encerrada"}
                       </span>
                     </td>
                     <td>
                       {!item.temDocumento ? (
                         <span className="ac-meta">Sem anexo</span>
-                      ) : podeVerDocumento ? (
+                      ) : gere ? (
                         <button
                           type="button"
                           className="btn btn-ghost btn-xs"
@@ -344,10 +341,12 @@ export function RestricoesPage() {
                     </td>
                     <td>
                       <div className="ac-linha-acoes">
-                        <button className="btn btn-ghost btn-sm" onClick={() => abrirEdicao(item)} title="Editar">
-                          <Icon name="Edit" size={13} />
-                        </button>
-                        {vigente(item) && (
+                        {gere && (
+                          <button className="btn btn-ghost btn-sm" onClick={() => abrirEdicao(item)} title="Editar">
+                            <Icon name="Edit" size={13} />
+                          </button>
+                        )}
+                        {gere && vigente(item) && (
                           <button
                             className="btn btn-ghost btn-sm text-warning"
                             title="Encerrar restrição"
@@ -395,18 +394,14 @@ export function RestricoesPage() {
         <div className="form-grid">
           <div className="form-field">
             <label className="form-label required" htmlFor="restricoes-aluno-id">Aluno protegido</label>
-            <select id="restricoes-aluno-id"
-              className={`form-select ${erros.alunoId ? "error" : ""}`}
-              value={form.alunoId}
-              onChange={campo("alunoId")}
-            >
-              <option value="">Selecione o aluno</option>
-              {alunos.map((a) => (
-                <option key={a.id} value={a.id}>
-                  {a.nome}
-                </option>
-              ))}
-            </select>
+            <SeletorAluno
+              id="restricoes-aluno-id"
+              aluno={form.aluno}
+              onEscolher={(aluno) => {
+                setForm((p) => ({ ...p, aluno }));
+                if (erros.alunoId) setErros((p) => ({ ...p, alunoId: "" }));
+              }}
+            />
             {erros.alunoId && <span className="form-error">{erros.alunoId}</span>}
           </div>
 
@@ -523,7 +518,7 @@ export function RestricoesPage() {
         {encerrar && (
           <p>
             <strong>{encerrar.pessoaNome}</strong> volta a poder ser autorizada a retirar{" "}
-            {encerrar.alunoNome || nomeAluno(encerrar.alunoId)}. O encerramento fica registrado com o
+            {encerrar.alunoNome || "—"}. O encerramento fica registrado com o
             seu usuário.
           </p>
         )}

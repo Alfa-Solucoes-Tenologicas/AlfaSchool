@@ -14,7 +14,9 @@ public record ResumoPermanenciaResponse(
         UUID turmaId,
         UUID unitId,
         List<TotaisAlunoResponse> porAluno,
-        TotaisTurma turma
+        TotaisTurma turma,
+        /** Dias que ficaram FORA de todos os totais por falta de entrada ou saida. */
+        long diasInconsistentes
 ) {
     public record TotaisTurma(
             int alunos,

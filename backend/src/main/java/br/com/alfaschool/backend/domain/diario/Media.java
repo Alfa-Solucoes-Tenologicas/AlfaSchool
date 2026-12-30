@@ -43,7 +43,8 @@ public class Media extends BaseEntity {
     @Column(length = 20)
     private SituacaoAluno situacao = SituacaoAluno.CURSANDO;
 
-    @Column(length = 2)
+    // 20, e nao 2: a V55 ampliou a coluna para caber "Regular".
+    @Column(length = 20)
     private String conceito;
 
     @Column(name = "observacao_descritiva", columnDefinition = "TEXT")

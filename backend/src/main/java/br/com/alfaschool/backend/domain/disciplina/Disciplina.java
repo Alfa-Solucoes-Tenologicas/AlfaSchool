@@ -27,10 +27,10 @@ public class Disciplina extends BaseEntity {
     @Column(length = 30)
     private String tipo;
 
-    @Column(name = "nota_maxima", precision = 4, scale = 2)
+    @Column(name = "nota_maxima", precision = 5, scale = 2)
     private BigDecimal notaMaxima;
 
-    @Column(precision = 4, scale = 2)
+    @Column(precision = 5, scale = 2)
     private BigDecimal peso;
 
     @Column(name = "permite_recuperacao")

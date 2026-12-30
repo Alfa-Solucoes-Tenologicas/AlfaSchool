@@ -1,52 +1,29 @@
 import { useState, useRef, useEffect } from "react";
 import { api } from "../services/api";
 import { Link, useLocation } from "react-router-dom";
+import { usePermissao } from "../hooks/usePermissao";
+import { menuItems } from "../config/menuConfig";
+import { rotuloDosPerfis } from "../utils/perfis";
 import { useAuth } from "../contexts/AuthContext";
 import { useTheme } from "../hooks/useTheme";
 import { Icon } from "./Icon";
 
-const PAGE_TITLES = {
-  "/":             "Dashboard",
-  "/escolas":      "Escolas",
-  "/cursos":       "Cursos",
-  "/disciplinas":  "Disciplinas",
-  "/turmas":       "Turmas",
-  "/professores":  "Professores",
-  "/alunos":       "Alunos",
-  "/responsaveis": "Responsáveis",
-  "/matriculas":   "Matrículas",
-  "/dispositivos": "Dispositivos",
-  "/access/coordenacao": "Central de Coordenação",
-  "/perfis": "Perfis e Permissões",
-  "/usuarios":     "Usuários",
-  "/auditoria":    "Auditoria",
-  // Controle de Acesso — fatia H
-  "/access/portarias":           "Portarias",
-  "/access/zonas":               "Zonas",
-  "/access/salas":               "Salas",
-  "/access/turma-salas":         "Turmas nas Salas",
-  "/access/jornadas":            "Jornadas",
-  "/access/aluno-jornadas":      "Jornadas dos Alunos",
-  "/access/calendario":          "Calendário Escolar",
-  "/access/pessoas-autorizadas": "Pessoas Autorizadas",
-  "/access/autorizacoes":        "Autorizações de Retirada",
-  "/access/restricoes":          "Restrições Judiciais",
-  "/access/equipamentos":        "Leitores de Acesso",
-  "/access/paineis":             "Painéis e TVs",
-  "/access/permanencia":         "Permanência",
-  "/access/presentes-agora":     "Presentes Agora",
-  "/access/relatorios":          "Relatórios de Acesso",
-  "/access/ocorrencias":         "Ocorrências",
+// O título vem do menu: eram duas listas, e cada tela nova esquecia uma delas
+// (Frequência, Notas, Financeiro e outras apareciam como "AlfaSchool").
+const TITULOS = {
+  ...Object.fromEntries(menuItems.map((i) => [i.path, i.titulo || i.label])),
+  "/ajuda": "Como usar o sistema",
+  "/meu-perfil": "Meu Perfil",
 };
 
-const getRoleLabel = (roles) => {
-  if (!roles?.length) return "";
-  if (roles.includes("SUPER_ADMIN")) return "Super Admin";
-  if (roles.includes("GESTOR")) return "Gestor";
-  return "Usuário";
-};
+/** O que a busca global procura, e a permissão que a API exige em cada um. */
+const BUSCAS = [
+  { rota: "alunos", rotulo: "Alunos", perm: "ALUNOS_VER" },
+  { rota: "responsaveis", rotulo: "Responsáveis", perm: "RESPONSAVEIS_VER" },
+  { rota: "professores", rotulo: "Professores", perm: "PROFESSORES_VER" },
+];
 
-function SearchGroup({ label, items, route }) {
+function SearchGroup({ label, items, route, onEscolher }) {
   if (!items?.length) return null;
   return (
     <div style={{ borderBottom: "1px solid var(--color-border)", padding: "8px 0" }}>
@@ -54,24 +31,14 @@ function SearchGroup({ label, items, route }) {
         {label}
       </div>
       {items.map((item) => (
-        <a
-          key={item.id || item.cpf || item.email}
-          href={`/${route}/${item.id || ""}`}
-          style={{
-            display: "block",
-            padding: "8px 16px",
-            color: "var(--color-text)",
-            textDecoration: "none",
-            fontSize: 14,
-            borderRadius: "var(--radius-sm)",
-            transition: "background 0.15s",
-          }}
-          onMouseDown={(e) => e.preventDefault()}
-          onMouseEnter={(e) => (e.currentTarget.style.background = "var(--color-bg-3)")}
-          onMouseLeave={(e) => (e.currentTarget.style.background = "transparent")}
+        <Link
+          key={item.id}
+          className="busca-item"
+          to={`/${route}?q=${encodeURIComponent(item.nome || item.email || "")}`}
+          onClick={onEscolher}
         >
-          {item.nome || item.nomeCompleto || item.email || "Sem nome"}
-        </a>
+          {item.nome || item.email || "Sem nome"}
+        </Link>
       ))}
     </div>
   );
@@ -83,17 +50,15 @@ export function Header({ onMenuToggle }) {
   const location = useLocation();
   const [dropdownOpen, setDropdownOpen] = useState(false);
   const [searchValue, setSearchValue] = useState("");
-  const [searchResults, setSearchResults] = useState({
-    alunos: [],
-    responsaveis: [],
-    professores: [],
-  });
+  const [searchResults, setSearchResults] = useState({});
+  const [searchError, setSearchError] = useState("");
+  const { pode } = usePermissao();
+  const buscas = BUSCAS.filter((b) => pode(b.perm));
   const [searchLoading, setSearchLoading] = useState(false);
   const [searchDropdown, setSearchDropdown] = useState(false);
-  const searchTimeout = useRef(null);
   const dropdownRef = useRef(null);
 
-  const pageTitle = PAGE_TITLES[location.pathname] || "AlfaSchool";
+  const pageTitle = TITULOS[location.pathname] || "AlfaSchool";
 
   useEffect(() => {
     function handler(e) {
@@ -110,32 +75,34 @@ export function Header({ onMenuToggle }) {
     return nome.split(" ").slice(0, 2).map((n) => n[0]).join("").toUpperCase();
   };
 
-  // Busca global
+  // Busca global. O número descarta resposta atrasada: sem ele, a de "Ma"
+  // chegando depois da de "Maria" trocava o resultado na tela.
+  const buscaAtual = useRef(0);
   useEffect(() => {
-    if (!searchValue.trim()) {
-      setSearchResults({ alunos: [], responsaveis: [], professores: [] });
+    const vez = ++buscaAtual.current;
+    const termo = searchValue.trim();
+    setSearchError("");
+    if (!termo) {
+      setSearchResults({});
       setSearchDropdown(false);
-      return;
+      return undefined;
     }
     setSearchLoading(true);
     setSearchDropdown(true);
-    if (searchTimeout.current) clearTimeout(searchTimeout.current);
-    searchTimeout.current = setTimeout(async () => {
-      const q = encodeURIComponent(searchValue);
-      const safe = (promise) => promise.catch(() => ({ content: [] }));
+    const espera = setTimeout(async () => {
+      const q = encodeURIComponent(termo);
       try {
-        const [alunos, responsaveis, professores] = await Promise.all([
-          safe(api.get(`/alunos?q=${q}&page=0&size=5`)).then((r) => r.content || []),
-          safe(api.get(`/responsaveis?q=${q}&page=0&size=5`)).then((r) => r.content || []),
-          safe(api.get(`/professores?q=${q}&page=0&size=5`)).then((r) => r.content || []),
-        ]);
-        setSearchResults({ alunos, responsaveis, professores });
-      } catch {
-        setSearchResults({ alunos: [], responsaveis: [], professores: [] });
+        const listas = await Promise.all(
+          buscas.map((b) => api.get(`/${b.rota}?q=${q}&page=0&size=5`).then((r) => [b.rota, r?.content || []]))
+        );
+        if (vez === buscaAtual.current) setSearchResults(Object.fromEntries(listas));
+      } catch (err) {
+        if (vez === buscaAtual.current) { setSearchResults({}); setSearchError(err.message); }
       } finally {
-        setSearchLoading(false);
+        if (vez === buscaAtual.current) setSearchLoading(false);
       }
     }, 350);
+    return () => clearTimeout(espera);
     // eslint-disable-next-line
   }, [searchValue]);
 
@@ -148,10 +115,8 @@ export function Header({ onMenuToggle }) {
     return () => document.removeEventListener("mousedown", handleClick);
   }, [searchDropdown]);
 
-  const hasResults =
-    searchResults.alunos.length > 0 ||
-    searchResults.responsaveis.length > 0 ||
-    searchResults.professores.length > 0;
+  const hasResults = Object.values(searchResults).some((lista) => lista.length > 0);
+  const fecharBusca = () => { setSearchDropdown(false); setSearchValue(""); };
 
   return (
     <header className="header">
@@ -163,13 +128,15 @@ export function Header({ onMenuToggle }) {
       </div>
 
       <div className="header-center">
+        {buscas.length > 0 && (
         <div className="header-search" style={{ position: "relative" }}>
           <span className="header-search-icon">
             <Icon name="Search" size={14} />
           </span>
           <input
             type="text"
-            placeholder="Pesquisar alunos, responsáveis, professores..."
+            placeholder={`Pesquisar ${buscas.map((b) => b.rotulo.toLowerCase()).join(", ")}...`}
+            aria-label="Pesquisar pessoas"
             value={searchValue}
             onChange={(e) => setSearchValue(e.target.value)}
             onFocus={() => searchValue && setSearchDropdown(true)}
@@ -199,10 +166,14 @@ export function Header({ onMenuToggle }) {
               )}
               {!searchLoading && (
                 <>
-                  <SearchGroup label="Alunos" items={searchResults.alunos} route="alunos" />
-                  <SearchGroup label="Responsáveis" items={searchResults.responsaveis} route="responsaveis" />
-                  <SearchGroup label="Professores" items={searchResults.professores} route="professores" />
-                  {!hasResults && (
+                  {buscas.map((b) => (
+                    <SearchGroup key={b.rota} label={b.rotulo} route={b.rota}
+                      items={searchResults[b.rota]} onEscolher={fecharBusca} />
+                  ))}
+                  {searchError && (
+                    <div role="alert" style={{ padding: 16, color: "var(--color-danger)" }}>{searchError}</div>
+                  )}
+                  {!hasResults && !searchError && (
                     <div style={{ padding: 16, color: "var(--color-text-2)", textAlign: "center" }}>
                       Nenhum resultado encontrado
                     </div>
@@ -212,6 +183,7 @@ export function Header({ onMenuToggle }) {
             </div>
           )}
         </div>
+        )}
       </div>
 
       <div className="header-right">
@@ -241,13 +213,13 @@ export function Header({ onMenuToggle }) {
             onClick={() => setDropdownOpen((v) => !v)}
             role="button"
             tabIndex={0}
-            onKeyDown={(e) => e.key === "Enter" && setDropdownOpen((v) => !v)}
+            onKeyDown={(e) => e.key === "Enter" && e.target === e.currentTarget && setDropdownOpen((v) => !v)}
           >
             <div className="header-avatar">{getInitials(user?.nome)}</div>
-            <div style={{ display: "flex", flexDirection: "column" }}>
+            <div className="header-user-texto">
               <span className="header-user-name">{user?.nome || "Usuário"}</span>
               <span className="header-user-role">
-                {user?.tenantNome ? `Super Admin · ${user.tenantNome}` : getRoleLabel(user?.roles)}
+                {user?.tenantNome ? `Super Admin · ${user.tenantNome}` : rotuloDosPerfis(user?.roles)}
               </span>
             </div>
             <Icon name="ChevronDown" size={16} style={{ color: "var(--color-text-2)" }} />
@@ -255,9 +227,9 @@ export function Header({ onMenuToggle }) {
 
           {dropdownOpen && (
             <div className="dropdown-menu">
-              <button className="dropdown-item" onClick={() => setDropdownOpen(false)}>
+              <Link className="dropdown-item" to="/meu-perfil" onClick={() => setDropdownOpen(false)}>
                 <Icon name="UserCog" size={16} /> Meu Perfil
-              </button>
+              </Link>
               {/* O painel da Alfa fica fora da sidebar da escola; este é o
                   caminho de volta para quem administra a plataforma. */}
               {user?.roles?.includes("SUPER_ADMIN") && (

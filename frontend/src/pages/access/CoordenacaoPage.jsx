@@ -1,5 +1,5 @@
 import { useState, useEffect, useCallback, useMemo, useRef } from "react";
-import { api } from "../../services/api";
+import { accessApi, carregarEstrutura, comoLista } from "../../services/accessCadastrosApi";
 import { Modal } from "../../components/Modal";
 import { Icon } from "../../components/Icon";
 import { FotoPessoa } from "../../components/access/FotoPessoa";
@@ -15,8 +15,12 @@ import {
   criarRetiradaManual,
   normalizarRetirada,
   normalizarResumo,
-  pareceEndpointAusente,
 } from "../../services/accessApi";
+import { Aviso, Feedback } from "../../components/access/Feedback";
+import { SeletorAluno } from "../../components/SeletorAluno";
+import { usePermissao } from "../../hooks/usePermissao";
+import { SePermitido } from "../../components/SePermitido";
+import "../../styles/accessCadastros.css";
 import "../../styles/access.css";
 
 // Token do painel de coordenação, gravado por quem provisiona a estação.
@@ -43,7 +47,7 @@ const FILTROS_VAZIOS = {
   minutos: "",
 };
 
-const MANUAL_VAZIO = { alunoId: "", alunoNome: "", retiranteNome: "", motivo: "" };
+const MANUAL_VAZIO = { aluno: null, pessoaId: "", nome: "", documento: "", motivo: "", observacao: "" };
 
 /**
  * Central de Coordenação — a fila de retirada vista por quem entrega a criança.
@@ -60,7 +64,6 @@ export function CoordenacaoPage() {
   const [carregando, setCarregando] = useState(true);
   const [erroFila, setErroFila] = useState("");
   const [erroResumo, setErroResumo] = useState("");
-  const [semBackend, setSemBackend] = useState(false);
 
   const [unidades, setUnidades] = useState([]);
   const [turmas, setTurmas] = useState([]);
@@ -92,24 +95,10 @@ export function CoordenacaoPage() {
 
   /* --------------------------- dados de apoio -------------------------- */
   useEffect(() => {
-    let vivo = true;
-    (async () => {
-      try {
-        const dados = await api.get("/unidades?page=0&size=200");
-        if (vivo) setUnidades(dados?.content || dados || []);
-      } catch {
-        /* filtro de unidade fica indisponível; a tela segue funcionando */
-      }
-      try {
-        const dados = await api.get("/turmas?page=0&size=200");
-        if (vivo) setTurmas(dados?.content || dados || []);
-      } catch {
-        /* idem para turmas */
-      }
-    })();
-    return () => {
-      vivo = false;
-    };
+    carregarEstrutura((e) => setErroAcao(`Filtros indisponíveis: ${e}`)).then((e) => {
+      setUnidades(e.unidades);
+      setTurmas(e.turmas);
+    });
   }, []);
 
   /* ------------------------------ carga -------------------------------- */
@@ -146,10 +135,8 @@ export function CoordenacaoPage() {
       const lista = Array.isArray(bruto) ? bruto : bruto?.content || bruto?.retiradas || [];
       setFila(lista.map(normalizarRetirada).filter(Boolean));
       setErroFila("");
-      setSemBackend(false);
     } else {
       setErroFila(resFila.reason?.message || "Não foi possível carregar a fila.");
-      setSemBackend(pareceEndpointAusente(resFila.reason));
     }
 
     setCarregando(false);
@@ -284,22 +271,14 @@ export function CoordenacaoPage() {
             <Icon name="RefreshCw" size={14} />
             Atualizar
           </button>
-          <button className="btn btn-brand" onClick={() => setManualAberto(true)}>
-            <Icon name="UserPlus" size={14} />
-            Retirada manual
-          </button>
+          <SePermitido perm="ACESSO_RETIRADA_MANUAL">
+            <button className="btn btn-brand" onClick={() => setManualAberto(true)}>
+              <Icon name="UserPlus" size={14} />
+              Retirada manual
+            </button>
+          </SePermitido>
         </div>
       </div>
-
-      {semBackend && (
-        <div className="ac-aviso tom-alerta">
-          <Icon name="AlertCircle" size={16} />
-          <span>
-            O módulo de controle de acesso ainda não está publicado neste servidor. A tela continua
-            aberta e volta a preencher sozinha assim que os endpoints existirem.
-          </span>
-        </div>
-      )}
 
       <div className="ac-contadores">
         <ContadorCard
@@ -331,7 +310,7 @@ export function CoordenacaoPage() {
         />
       </div>
 
-      {erroResumo && !semBackend && (
+      {erroResumo && !erroFila && (
         <div className="ac-aviso tom-erro">
           <Icon name="AlertCircle" size={16} />
           <span>{erroResumo}</span>
@@ -432,18 +411,10 @@ export function CoordenacaoPage() {
         </div>
       </div>
 
-      {erroAcao && (
-        <div className="ac-aviso tom-erro" role="alert">
-          <Icon name="AlertCircle" size={16} />
-          <span>{erroAcao}</span>
-        </div>
-      )}
-      {aviso && !erroAcao && (
-        <div className="ac-aviso tom-info" role="status">
-          <Icon name="CheckCircle" size={16} />
-          <span>{aviso}</span>
-        </div>
-      )}
+      {/* Flutua acima dos modais: a recusa por restrição judicial na entrega
+          ficava escrita atrás do fundo escurecido. */}
+      <Feedback tipo="erro" mensagem={erroAcao} onFechar={() => setErroAcao("")} />
+      <Feedback tipo="sucesso" mensagem={erroAcao ? "" : aviso} onFechar={() => setAviso("")} />
 
       <div className="card">
         <div className="card-header">
@@ -556,6 +527,8 @@ function LinhaRetirada({
   onCancelar,
   onNegar,
 }) {
+  const { pode } = usePermissao();
+  const opera = pode("ACESSO_RETIRADA_OPERAR");
   const status = normalizarStatus(retirada.status);
   const espera = minutosDeEspera(retirada, agora);
   const excedido = espera >= ESPERA_DESTAQUE_MIN && !["ENTREGUE", "CANCELADA", "NEGADA"].includes(status);
@@ -605,23 +578,23 @@ function LinhaRetirada({
           {formatarEspera(espera)}
         </span>
 
-        {status === "SOLICITADA" && (
+        {opera && status === "SOLICITADA" && (
           <button className="btn btn-secondary btn-sm" onClick={onPreparar} disabled={ocupada}>
             Preparar
           </button>
         )}
-        {status === "PREPARANDO" && (
+        {opera && status === "PREPARANDO" && (
           <button className="btn btn-secondary btn-sm" onClick={onPronto} disabled={ocupada}>
             Marcar pronto
           </button>
         )}
-        {(status === "PRONTO" || status === "PREPARANDO") && (
+        {pode("ACESSO_RETIRADA_ENTREGAR") && (status === "PRONTO" || status === "PREPARANDO") && (
           <button className="btn btn-success btn-sm" onClick={onEntregar} disabled={ocupada}>
             <Icon name="Check" size={13} />
             Confirmar entrega
           </button>
         )}
-        {!["ENTREGUE", "CANCELADA", "NEGADA"].includes(status) && (
+        {opera && !["ENTREGUE", "CANCELADA", "NEGADA"].includes(status) && (
           <>
             <button className="btn btn-ghost btn-sm" onClick={onNegar} disabled={ocupada}>
               Negar
@@ -752,71 +725,57 @@ function ModalMotivo({ alvo, texto, onTexto, salvando, onFechar, onConfirmar }) 
   );
 }
 
-function ModalRetiradaManual({ aberto, onFechar, onRegistrada }) {
+function ModalRetiradaManual({ aberto, ...props }) {
+  // Montado só enquanto aberto: cada abertura começa com o formulário limpo.
+  return aberto ? <FormRetiradaManual {...props} /> : null;
+}
+
+const OUTRA_PESSOA = "OUTRA";
+
+function FormRetiradaManual({ onFechar, onRegistrada }) {
   const [form, setForm] = useState(MANUAL_VAZIO);
-  const [busca, setBusca] = useState("");
-  const [resultados, setResultados] = useState([]);
-  const [buscando, setBuscando] = useState(false);
+  const [autorizadas, setAutorizadas] = useState([]);
+  const [erroAutorizadas, setErroAutorizadas] = useState("");
   const [salvando, setSalvando] = useState(false);
   const [erro, setErro] = useState("");
-  const timer = useRef(null);
+  const campo = (nome) => (e) => setForm((f) => ({ ...f, [nome]: e.target.value }));
 
-  useEffect(() => {
-    if (aberto) {
-      setForm(MANUAL_VAZIO);
-      setBusca("");
-      setResultados([]);
-      setErro("");
-    }
-  }, [aberto]);
-
-  useEffect(() => () => clearTimeout(timer.current), []);
-
-  const buscarAlunos = (texto) => {
-    setBusca(texto);
-    setForm((f) => ({ ...f, alunoId: "", alunoNome: "" }));
-    clearTimeout(timer.current);
-    if (texto.trim().length < 2) {
-      setResultados([]);
-      return;
-    }
-    timer.current = setTimeout(async () => {
-      setBuscando(true);
-      try {
-        const dados = await api.get(
-          `/alunos?page=0&size=8&q=${encodeURIComponent(texto.trim())}`
-        );
-        setResultados(dados?.content || dados || []);
-      } catch {
-        setResultados([]);
-      } finally {
-        setBuscando(false);
-      }
-    }, 350);
+  const escolherAluno = async (aluno) => {
+    setForm((f) => ({ ...f, aluno, pessoaId: "" }));
+    setAutorizadas([]);
+    setErroAutorizadas("");
+    if (!aluno) return;
+    const r = await accessApi.get(`/access/autorizacoes/aluno/${aluno.id}`);
+    if (r.ok) setAutorizadas(comoLista(r.data).filter((a) => a.status === "ATIVA"));
+    else setErroAutorizadas(r.erro);
   };
 
-  const invalido = !form.alunoId || !form.retiranteNome.trim() || !form.motivo.trim();
+  const outra = form.pessoaId === OUTRA_PESSOA;
+  const invalido =
+    !form.aluno || !form.pessoaId || (outra && !form.nome.trim()) || !form.motivo.trim();
 
   const salvar = async () => {
     setErro("");
     setSalvando(true);
     try {
       await criarRetiradaManual({
-        alunoId: form.alunoId,
-        retiranteNome: form.retiranteNome.trim(),
+        alunoId: form.aluno.id,
+        pessoaAutorizadaId: outra ? null : form.pessoaId,
+        retiradoPorNome: outra ? form.nome.trim() : null,
+        retiradoPorDocumento: outra ? form.documento.trim() || null : null,
         motivo: form.motivo.trim(),
+        observacao: form.observacao.trim() || null,
       });
-      onRegistrada(`Retirada manual registrada para ${form.alunoNome}.`);
+      onRegistrada(`Retirada manual registrada para ${form.aluno.nome}.`);
     } catch (err) {
       setErro(err.message || "Não foi possível registrar a retirada manual.");
-    } finally {
       setSalvando(false);
     }
   };
 
   return (
     <Modal
-      isOpen={aberto}
+      isOpen
       onClose={onFechar}
       title="Retirada manual"
       footer={
@@ -831,97 +790,55 @@ function ModalRetiradaManual({ aberto, onFechar, onRegistrada }) {
       }
     >
       <div className="form-grid">
-        <div className="ac-aviso tom-alerta">
-          <Icon name="AlertCircle" size={16} />
-          <span>
-            Use apenas quando não houve leitura biométrica. O registro fica marcado como manual e
-            gera uma ocorrência para conferência posterior.
-          </span>
+        <Aviso tipo="alerta">
+          Use apenas quando não houve leitura biométrica. O registro fica marcado como manual e gera
+          uma ocorrência. Pessoa com restrição judicial não é liberada por aqui.
+        </Aviso>
+
+        <div className="form-field">
+          <label className="form-label required" htmlFor="manual-aluno">Aluno</label>
+          <SeletorAluno id="manual-aluno" aluno={form.aluno} onEscolher={escolherAluno} />
         </div>
 
-        {erro && (
-          <div className="ac-aviso tom-erro" role="alert">
-            <Icon name="AlertCircle" size={16} />
-            <span>{erro}</span>
+        {form.aluno && (
+          <div className="form-field">
+            <label className="form-label required" htmlFor="manual-pessoa">Quem está retirando</label>
+            <select id="manual-pessoa" className="form-select" value={form.pessoaId} onChange={campo("pessoaId")}>
+              <option value="">Escolha a pessoa</option>
+              {autorizadas.map((a) => (
+                <option key={a.id} value={a.pessoaAutorizadaId}>
+                  {a.pessoaNome}{a.pessoaParentesco ? ` (${a.pessoaParentesco})` : ""}
+                </option>
+              ))}
+              <option value={OUTRA_PESSOA}>Outra pessoa, sem autorização cadastrada</option>
+            </select>
+            {erroAutorizadas && <span className="form-error">{erroAutorizadas}</span>}
+          </div>
+        )}
+
+        {outra && (
+          <div className="form-grid-2">
+            <div className="form-field">
+              <label className="form-label required" htmlFor="manual-nome">Nome completo</label>
+              <input id="manual-nome" className="form-input" maxLength={160} value={form.nome} onChange={campo("nome")} />
+            </div>
+            <div className="form-field">
+              <label className="form-label" htmlFor="manual-documento">Documento conferido</label>
+              <input id="manual-documento" className="form-input" maxLength={40} value={form.documento} onChange={campo("documento")} placeholder="CPF ou RG" />
+            </div>
           </div>
         )}
 
         <div className="form-field">
-          <label className="form-label required">Aluno</label>
-          {form.alunoId ? (
-            <div className="flex items-center gap-3">
-              <span className="badge badge-brand">{form.alunoNome}</span>
-              <button
-                className="btn btn-ghost btn-sm"
-                onClick={() => {
-                  setForm({ ...form, alunoId: "", alunoNome: "" });
-                  setBusca("");
-                }}
-              >
-                Trocar
-              </button>
-            </div>
-          ) : (
-            <>
-              <input
-                className="form-input"
-                value={busca}
-                onChange={(e) => buscarAlunos(e.target.value)}
-                placeholder="Digite o nome do aluno…"
-                autoComplete="off"
-              />
-              {buscando && <span className="form-hint">Buscando…</span>}
-              {!buscando && busca.trim().length >= 2 && resultados.length === 0 && (
-                <span className="form-hint">Nenhum aluno encontrado.</span>
-              )}
-              {resultados.length > 0 && (
-                <div
-                  style={{
-                    border: "1px solid var(--color-border)",
-                    borderRadius: "var(--radius-md)",
-                    overflow: "hidden",
-                    marginTop: 4,
-                  }}
-                >
-                  {resultados.map((a) => (
-                    <button
-                      key={a.id}
-                      className="dropdown-item"
-                      style={{ width: "100%", textAlign: "left" }}
-                      onClick={() => {
-                        setForm({ ...form, alunoId: a.id, alunoNome: a.nome });
-                        setResultados([]);
-                      }}
-                    >
-                      {a.nome}
-                    </button>
-                  ))}
-                </div>
-              )}
-            </>
-          )}
+          <label className="form-label required" htmlFor="manual-motivo">Motivo</label>
+          <textarea id="manual-motivo" className="form-textarea" rows={2} maxLength={255} value={form.motivo} onChange={campo("motivo")}
+            placeholder="Ex.: leitor da portaria fora do ar; identidade conferida na secretaria." />
         </div>
-
         <div className="form-field">
-          <label className="form-label required" htmlFor="coordenacao-retirante-nome">Quem está retirando</label>
-          <input id="coordenacao-retirante-nome"
-            className="form-input"
-            value={form.retiranteNome}
-            onChange={(e) => setForm({ ...form, retiranteNome: e.target.value })}
-            placeholder="Nome completo de quem leva o aluno"
-          />
+          <label className="form-label" htmlFor="manual-observacao">Observação</label>
+          <textarea id="manual-observacao" className="form-textarea" rows={2} maxLength={1000} value={form.observacao} onChange={campo("observacao")} />
         </div>
-
-        <div className="form-field">
-          <label className="form-label required" htmlFor="coordenacao-motivo">Motivo</label>
-          <textarea id="coordenacao-motivo"
-            className="form-textarea"
-            value={form.motivo}
-            onChange={(e) => setForm({ ...form, motivo: e.target.value })}
-            placeholder="Ex.: leitor da portaria fora do ar; identidade conferida na secretaria."
-            maxLength={255}
-          />
-        </div>
+        <Feedback tipo="erro" mensagem={erro} />
       </div>
     </Modal>
   );

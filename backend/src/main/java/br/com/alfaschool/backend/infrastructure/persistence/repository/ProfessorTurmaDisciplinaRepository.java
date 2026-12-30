@@ -16,4 +16,12 @@ public interface ProfessorTurmaDisciplinaRepository extends JpaRepository<Profes
 
     boolean existsByTenantIdAndProfessorIdAndTurmaIdAndDisciplinaIdAndDeletedFalse(
             UUID tenantId, UUID professorId, UUID turmaId, UUID disciplinaId);
+
+    List<ProfessorTurmaDisciplina> findByTenantIdAndDeletedFalse(UUID tenantId);
+
+    boolean existsByTenantIdAndProfessorIdAndDeletedFalse(UUID tenantId, UUID professorId);
+
+    boolean existsByTenantIdAndTurmaIdAndDeletedFalse(UUID tenantId, UUID turmaId);
+
+    boolean existsByTenantIdAndDisciplinaIdAndDeletedFalse(UUID tenantId, UUID disciplinaId);
 }

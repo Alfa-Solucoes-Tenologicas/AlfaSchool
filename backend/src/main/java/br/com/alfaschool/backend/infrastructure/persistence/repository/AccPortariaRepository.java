@@ -34,4 +34,11 @@ public interface AccPortariaRepository extends JpaRepository<AccPortaria, UUID> 
     @Query(value = "SELECT COUNT(*) FROM dispositivos d "
             + "WHERE d.portaria_id = :portariaId AND d.deleted = FALSE", nativeQuery = true)
     long contarDispositivosVinculados(@Param("portariaId") UUID portariaId);
+
+    /** Lista com filtro de unidade e busca; parametro nulo nao filtra. */
+    @Query("select x from AccPortaria x where x.tenantId = :tenantId and x.deleted = false "
+         + "and (:unitId is null or x.unitId = :unitId) "
+         + "and (:q is null or lower(coalesce(x.nome, '')) like lower(concat('%', :q, '%')) or lower(coalesce(x.descricao, '')) like lower(concat('%', :q, '%')))")
+    Page<AccPortaria> buscar(@Param("tenantId") UUID tenantId, @Param("unitId") UUID unitId,
+                       @Param("q") String q, Pageable pageable);
 }

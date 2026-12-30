@@ -3,30 +3,20 @@ import { api } from "../services/api";
 import { Modal } from "../components/Modal";
 import { Pagination } from "../components/Pagination";
 import { Icon } from "../components/Icon";
-
-const ACTION_COLORS = {
-  CREATE: "badge-success",
-  UPDATE: "badge-info",
-  DELETE: "badge-danger",
-  LOGIN:  "badge-brand",
-  LOGOUT: "badge-secondary",
-  VIEW:   "badge-secondary",
-};
-
-const MODULE_LABELS = {
-  ALUNOS:      "Alunos",
-  TURMAS:      "Turmas",
-  CURSOS:      "Cursos",
-  MATRICULAS:  "Matrículas",
-  USUARIOS:    "Usuários",
-  DISPOSITIVOS:"Dispositivos",
-  AUTH:        "Autenticação",
-  REDES:       "Redes",
-  ESCOLAS:     "Escolas",
-  SISTEMA:     "Sistema",
-};
+import { formatarDataHora } from "../utils/tempo";
+import { ACOES_FILTRO, MODULOS_FILTRO, corDaAcao, rotuloAcao, rotuloModulo } from "../utils/auditoria";
 
 const PAGE_SIZE = 20;
+const FILTROS_VAZIOS = { modulo: "", acao: "", usuario: "", dateFrom: "", dateTo: "" };
+
+function Campo({ rotulo, children }) {
+  return (
+    <div>
+      <div className="form-label">{rotulo}</div>
+      <div style={{ marginTop: 4, overflowWrap: "anywhere" }}>{children || "—"}</div>
+    </div>
+  );
+}
 
 export function AuditoriaPage() {
   const [logs, setLogs] = useState([]);
@@ -35,28 +25,22 @@ export function AuditoriaPage() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [selected, setSelected] = useState(null);
+  const [filters, setFilters] = useState(FILTROS_VAZIOS);
+  // O que está valendo na lista. Separado do formulário para a paginação não
+  // aplicar sozinha um filtro que a pessoa ainda está montando.
+  const [aplicados, setAplicados] = useState(FILTROS_VAZIOS);
 
-  const [filters, setFilters] = useState({
-    modulo: "",
-    acao: "",
-    dataInicio: "",
-    dataFim: "",
-  });
-
-  const load = useCallback(async (p = 0, f = filters) => {
+  const load = useCallback(async (p, f) => {
     setLoading(true);
     setError("");
     try {
       const params = new URLSearchParams({ page: p, size: PAGE_SIZE });
-      if (f.modulo)     params.set("modulo", f.modulo);
-      if (f.acao)       params.set("acao", f.acao);
-      if (f.dataInicio) params.set("dataInicio", f.dataInicio);
-      if (f.dataFim)    params.set("dataFim", f.dataFim);
-
+      Object.entries(f).forEach(([k, v]) => { if (v) params.set(k, v); });
       const data = await api.get(`/auditoria?${params}`);
-      setLogs(data?.content || data || []);
-      setTotal(data?.totalElements ?? (data?.content ?? data ?? []).length);
+      setLogs(data?.content || []);
+      setTotal(data?.totalElements ?? 0);
       setPage(p);
+      setAplicados(f);
     } catch (err) {
       setError(err.message);
       setLogs([]);
@@ -64,133 +48,88 @@ export function AuditoriaPage() {
     } finally {
       setLoading(false);
     }
-  }, [filters]);
+  }, []);
 
-  useEffect(() => { load(0, filters); }, []);
+  useEffect(() => { load(0, FILTROS_VAZIOS); }, [load]);
 
-  const applyFilters = () => { load(0, filters); };
-  const clearFilters = () => {
-    const f = { modulo: "", acao: "", dataInicio: "", dataFim: "" };
-    setFilters(f);
-    load(0, f);
-  };
-
-  const formatDateTime = (dt) => {
-    if (!dt) return "—";
-    try { return new Date(dt).toLocaleString("pt-BR", { timeZone: "America/Sao_Paulo" }); } catch { return dt; }
-  };
-
-  const totalPages = Math.ceil(total / PAGE_SIZE);
+  const campo = (k) => (e) => setFilters((f) => ({ ...f, [k]: e.target.value }));
 
   return (
     <div className="page">
       <div className="page-header">
         <div>
           <h1 className="page-title">Auditoria</h1>
-          <p className="page-subtitle">Registro de todas as ações realizadas no sistema</p>
+          <p className="page-subtitle">Quem fez o quê, quando e de onde</p>
         </div>
-        <button className="btn btn-secondary" onClick={() => load(page, filters)}>
+        <button className="btn btn-secondary" onClick={() => load(page, aplicados)} disabled={loading}>
           <Icon name="RefreshCw" size={14} />
           Atualizar
         </button>
       </div>
 
-      {/* Filters */}
       <div className="card">
         <div className="card-body">
-          <div className="filter-bar">
+          <form className="filter-bar" onSubmit={(e) => { e.preventDefault(); load(0, filters); }}>
             <div className="form-field">
-              <label className="form-label" htmlFor="auditoria-m-dulo">Módulo</label>
-              <select id="auditoria-m-dulo"
-                className="form-select"
-                value={filters.modulo}
-                onChange={(e) => setFilters((f) => ({ ...f, modulo: e.target.value }))}
-              >
+              <label className="form-label" htmlFor="auditoria-usuario">Usuário</label>
+              <input id="auditoria-usuario" className="form-input" placeholder="Nome ou e-mail"
+                value={filters.usuario} onChange={campo("usuario")} />
+            </div>
+            <div className="form-field">
+              <label className="form-label" htmlFor="auditoria-modulo">Módulo</label>
+              <select id="auditoria-modulo" className="form-select" value={filters.modulo} onChange={campo("modulo")}>
                 <option value="">Todos</option>
-                {Object.entries(MODULE_LABELS).map(([k, v]) => (
-                  <option key={k} value={k}>{v}</option>
-                ))}
+                {MODULOS_FILTRO.map(([k, v]) => <option key={k} value={k}>{v}</option>)}
               </select>
             </div>
             <div className="form-field">
-              <label className="form-label" htmlFor="auditoria-a-o">Ação</label>
-              <select id="auditoria-a-o"
-                className="form-select"
-                value={filters.acao}
-                onChange={(e) => setFilters((f) => ({ ...f, acao: e.target.value }))}
-              >
+              <label className="form-label" htmlFor="auditoria-acao">Ação</label>
+              <select id="auditoria-acao" className="form-select" value={filters.acao} onChange={campo("acao")}>
                 <option value="">Todas</option>
-                <option value="CREATE">Criação</option>
-                <option value="UPDATE">Atualização</option>
-                <option value="DELETE">Exclusão</option>
-                <option value="LOGIN">Login</option>
-                <option value="LOGOUT">Logout</option>
-                <option value="VIEW">Visualização</option>
+                {ACOES_FILTRO.map(([k, v]) => <option key={k} value={k}>{v}</option>)}
               </select>
             </div>
             <div className="form-field">
-              <label className="form-label" htmlFor="auditoria-data-in-cio">Data início</label>
-              <input id="auditoria-data-in-cio"
-                type="date"
-                className="form-input"
-                value={filters.dataInicio}
-                onChange={(e) => setFilters((f) => ({ ...f, dataInicio: e.target.value }))}
-              />
+              <label className="form-label" htmlFor="auditoria-de">De</label>
+              <input id="auditoria-de" type="date" className="form-input" max={filters.dateTo || undefined}
+                value={filters.dateFrom} onChange={campo("dateFrom")} />
             </div>
             <div className="form-field">
-              <label className="form-label" htmlFor="auditoria-data-fim">Data fim</label>
-              <input id="auditoria-data-fim"
-                type="date"
-                className="form-input"
-                value={filters.dataFim}
-                onChange={(e) => setFilters((f) => ({ ...f, dataFim: e.target.value }))}
-              />
+              <label className="form-label" htmlFor="auditoria-ate">Até</label>
+              <input id="auditoria-ate" type="date" className="form-input" min={filters.dateFrom || undefined}
+                value={filters.dateTo} onChange={campo("dateTo")} />
             </div>
             <div className="form-field" style={{ justifyContent: "flex-end" }}>
-              <label className="form-label" style={{ opacity: 0 }}>-</label>
               <div style={{ display: "flex", gap: 8 }}>
-                <button className="btn btn-brand" onClick={applyFilters}>
-                  <Icon name="Filter" size={14} />
-                  Filtrar
-                </button>
-                <button className="btn btn-secondary" onClick={clearFilters}>
+                <button type="submit" className="btn btn-brand"><Icon name="Filter" size={14} /> Filtrar</button>
+                <button type="button" className="btn btn-secondary"
+                  onClick={() => { setFilters(FILTROS_VAZIOS); load(0, FILTROS_VAZIOS); }}>
                   Limpar
                 </button>
               </div>
             </div>
-          </div>
+          </form>
         </div>
       </div>
 
-      {error && (
-        <div className="login-error">
-          <Icon name="AlertCircle" size={14} /> {error}
-        </div>
-      )}
+      {error && <div className="login-error" role="alert"><Icon name="AlertCircle" size={14} /> {error}</div>}
 
-      {/* Table */}
       <div className="table-wrapper">
         <table className="data-table">
           <thead>
             <tr>
               <th>Data / Hora</th>
               <th>Usuário</th>
-              <th>Módulo</th>
               <th>Ação</th>
-              <th>Descrição</th>
+              <th>Módulo</th>
               <th>IP</th>
+              <th>Detalhes</th>
             </tr>
           </thead>
           <tbody>
             {loading ? (
               Array.from({ length: 10 }).map((_, i) => (
-                <tr key={i}>
-                  {Array.from({ length: 6 }).map((_, j) => (
-                    <td key={j}>
-                      <div className="skeleton skeleton-text" style={{ width: j === 4 ? "80%" : "60%" }} />
-                    </td>
-                  ))}
-                </tr>
+                <tr key={i}>{Array.from({ length: 6 }).map((_, j) => <td key={j}><div className="skeleton skeleton-text" /></td>)}</tr>
               ))
             ) : logs.length === 0 ? (
               <tr>
@@ -198,130 +137,42 @@ export function AuditoriaPage() {
                   <div className="empty-state">
                     <div className="empty-state-icon"><Icon name="Shield" size={28} /></div>
                     <h3>Nenhum registro encontrado</h3>
-                    <p>Tente ajustar os filtros para encontrar registros de auditoria.</p>
+                    <p>{Object.values(aplicados).some(Boolean) ? "Ajuste ou limpe os filtros." : "As ações da equipe aparecem aqui."}</p>
                   </div>
                 </td>
               </tr>
             ) : (
-              logs.map((log, i) => (
-                <tr
-                  key={log.id || i}
-                  className="clickable"
-                  onClick={() => setSelected(log)}
-                >
-                  <td className="td-muted">{formatDateTime(log.createdAt || log.dataHora)}</td>
-                  <td>{log.usuarioNome || log.usuario || "—"}</td>
+              logs.map((log) => (
+                <tr key={log.id}>
+                  <td className="td-muted">{formatarDataHora(log.timestamp)}</td>
+                  <td>{log.usuarioNome}</td>
+                  <td><span className={`badge ${corDaAcao(log.action)}`}>{rotuloAcao(log.action)}</span></td>
+                  <td>{rotuloModulo(log.entity)}</td>
+                  <td className="td-muted">{log.ipAddress || "—"}</td>
                   <td>
-                    <span className="badge badge-secondary">
-                      {MODULE_LABELS[log.modulo] || log.modulo || "—"}
-                    </span>
+                    <button className="btn btn-ghost btn-sm" onClick={() => setSelected(log)} title="Ver detalhes" aria-label="Ver detalhes">
+                      <Icon name="Eye" size={13} />
+                    </button>
                   </td>
-                  <td>
-                    <span className={`badge ${ACTION_COLORS[log.acao] || "badge-secondary"}`}>
-                      {log.acao || "—"}
-                    </span>
-                  </td>
-                  <td style={{ maxWidth: 320 }}>
-                    <span className="truncate" style={{ display: "block", maxWidth: 300 }}>
-                      {log.descricao || log.description || "—"}
-                    </span>
-                  </td>
-                  <td className="td-muted">{log.ip || log.ipAddress || "—"}</td>
                 </tr>
               ))
             )}
           </tbody>
         </table>
-
-        <Pagination
-          page={page}
-          totalPages={totalPages}
-          total={total}
-          pageSize={PAGE_SIZE}
-          onPageChange={(p) => load(p, filters)}
-        />
+        <Pagination page={page} totalPages={Math.ceil(total / PAGE_SIZE)} total={total} pageSize={PAGE_SIZE}
+          onPageChange={(p) => load(p, aplicados)} />
       </div>
 
-      {/* Detail Modal */}
-      <Modal
-        isOpen={!!selected}
-        onClose={() => setSelected(null)}
-        title="Detalhes do Registro"
-        size="lg"
-      >
+      <Modal isOpen={!!selected} onClose={() => setSelected(null)} title="Detalhes do registro">
         {selected && (
-          <div className="form-grid" style={{ gap: 16 }}>
-            <div className="form-grid-2">
-              <div>
-                <div className="form-label">Data / Hora</div>
-                <div style={{ color: "var(--color-text)", marginTop: 4 }}>
-                  {formatDateTime(selected.createdAt || selected.dataHora)}
-                </div>
-              </div>
-              <div>
-                <div className="form-label">IP</div>
-                <div style={{ color: "var(--color-text)", marginTop: 4 }}>
-                  {selected.ip || selected.ipAddress || "—"}
-                </div>
-              </div>
-            </div>
-            <div className="form-grid-2">
-              <div>
-                <div className="form-label">Usuário</div>
-                <div style={{ color: "var(--color-text)", marginTop: 4 }}>
-                  {selected.usuarioNome || selected.usuario || "—"}
-                </div>
-              </div>
-              <div>
-                <div className="form-label">E-mail</div>
-                <div style={{ color: "var(--color-text)", marginTop: 4 }}>
-                  {selected.usuarioEmail || "—"}
-                </div>
-              </div>
-            </div>
-            <div className="form-grid-2">
-              <div>
-                <div className="form-label">Módulo</div>
-                <div style={{ marginTop: 6 }}>
-                  <span className="badge badge-secondary">
-                    {MODULE_LABELS[selected.modulo] || selected.modulo || "—"}
-                  </span>
-                </div>
-              </div>
-              <div>
-                <div className="form-label">Ação</div>
-                <div style={{ marginTop: 6 }}>
-                  <span className={`badge ${ACTION_COLORS[selected.acao] || "badge-secondary"}`}>
-                    {selected.acao || "—"}
-                  </span>
-                </div>
-              </div>
-            </div>
-            <div>
-              <div className="form-label">Descrição</div>
-              <div style={{ color: "var(--color-text)", marginTop: 4 }}>
-                {selected.descricao || selected.description || "—"}
-              </div>
-            </div>
-            {(selected.payload || selected.detalhes) && (
-              <div>
-                <div className="form-label">Payload</div>
-                <pre style={{
-                  background: "var(--color-bg-3)",
-                  border: "1px solid var(--color-border)",
-                  borderRadius: "var(--radius-sm)",
-                  padding: 12,
-                  fontSize: 12,
-                  color: "var(--color-text)",
-                  overflowX: "auto",
-                  marginTop: 6,
-                  whiteSpace: "pre-wrap",
-                  wordBreak: "break-all",
-                }}>
-                  {JSON.stringify(selected.payload || selected.detalhes, null, 2)}
-                </pre>
-              </div>
-            )}
+          <div className="form-grid-2">
+            <Campo rotulo="Data / Hora">{formatarDataHora(selected.timestamp)}</Campo>
+            <Campo rotulo="IP">{selected.ipAddress}</Campo>
+            <Campo rotulo="Usuário">{selected.usuarioNome}</Campo>
+            <Campo rotulo="E-mail">{selected.usuarioEmail}</Campo>
+            <Campo rotulo="Ação">{rotuloAcao(selected.action)}</Campo>
+            <Campo rotulo="Módulo">{rotuloModulo(selected.entity)}</Campo>
+            <Campo rotulo="Código do registro">{selected.entityId}</Campo>
           </div>
         )}
       </Modal>

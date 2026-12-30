@@ -13,7 +13,6 @@ import org.springframework.http.ResponseEntity;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.web.bind.annotation.*;
 
-import java.util.List;
 import java.util.UUID;
 
 @RestController
@@ -28,18 +27,15 @@ public class TurmaController {
 
     @GetMapping
     @PreAuthorize("isAuthenticated() and hasAuthority('PERM_TURMAS_VER')")
-    public ResponseEntity<?> list(
+    public ResponseEntity<ApiResponse<Page<TurmaResponse>>> list(
             @RequestParam(required = false) String q,
             @RequestParam(required = false) UUID cursoId,
+            @RequestParam(required = false) Integer anoLetivo,
             @RequestParam(defaultValue = "0") int page,
             @RequestParam(defaultValue = "20") int size) {
-        if (cursoId != null) {
-            List<TurmaResponse> result = turmaService.listByCurso(cursoId);
-            return ResponseEntity.ok(ApiResponse.of(200, "Turmas listadas com sucesso", result));
-        }
         Pageable pageable = Paginacao.de(page, size, Sort.by("nome").ascending());
-        Page<TurmaResponse> result = turmaService.list(q, pageable);
-        return ResponseEntity.ok(ApiResponse.of(200, "Turmas listadas com sucesso", result));
+        return ResponseEntity.ok(ApiResponse.of(200, "Turmas listadas com sucesso",
+                turmaService.list(q, cursoId, anoLetivo, pageable)));
     }
 
     @GetMapping("/{id}")

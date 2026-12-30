@@ -115,6 +115,9 @@ export const menuItems = [
     perm: "ACESSO_RESTRICOES_VER",
     modulo: "ACCESS",
   },
+  { label: "Histórico de Retiradas", path: "/access/retiradas", icon: "History", group: "familias", perm: ["ACESSO_PAINEL_VER", "ACESSO_RELATORIOS_VER"], modulo: "ACCESS" },
+  { label: "Acesso das Famílias", path: "/access/portal-familias", icon: "Key", group: "familias", perm: "USUARIOS_GERIR", modulo: "ACCESS" },
+  { label: "Avisos às Famílias", path: "/access/notificacoes", icon: "Bell", group: "familias", perm: "NOTIFICACOES_VER", modulo: "ACCESS" },
 
   // ----------------------------------------------------------- PESSOAS
   { label: "Alunos", path: "/alunos", icon: "GraduationCap", group: "pessoas", perm: "ALUNOS_VER" },
@@ -126,6 +129,9 @@ export const menuItems = [
   { label: "Matrículas", path: "/matriculas", icon: "ClipboardList", group: "academico", perm: "MATRICULAS_VER" },
   { label: "Cursos", path: "/cursos", icon: "BookOpen", group: "academico", perm: "CURSOS_GERIR" },
   { label: "Disciplinas", path: "/disciplinas", icon: "BookMarked", group: "academico", perm: "CURSOS_GERIR" },
+  { label: "Matriz Curricular", path: "/matriz-curricular", icon: "LayoutGrid", group: "academico", perm: "CURSOS_GERIR" },
+  { label: "Professores nas Turmas", path: "/vinculos-professores", icon: "UserCheck", group: "academico", perm: "TURMAS_VER" },
+  { label: "Regras de Aprovação", path: "/regras-aprovacao", icon: "CheckCircle", group: "academico", perm: "NOTAS_VER" },
 
   // --------------------------------------------------- DIÁRIO DE CLASSE
   { label: "Frequência", path: "/frequencia", icon: "CalendarCheck", group: "diario", perm: "DIARIO_VER" },
@@ -133,9 +139,11 @@ export const menuItems = [
   { label: "Avaliações", path: "/avaliacoes", icon: "ClipboardCheck", group: "diario", perm: "DIARIO_VER" },
   { label: "Notas", path: "/notas", icon: "FileText", group: "diario", perm: "NOTAS_VER" },
   { label: "Boletim", path: "/boletim", icon: "Award", group: "diario", perm: "NOTAS_VER" },
+  { label: "Médias e Resultado", path: "/medias", icon: "BarChart3", group: "diario", perm: "NOTAS_VER" },
 
   // -------------------------------------------------------- FINANCEIRO
   { label: "Financeiro", path: "/financeiro", icon: "DollarSign", group: "financeiro", perm: "FINANCEIRO_VER" },
+  { label: "Horas Excedentes", path: "/access/fechamentos", icon: "CalendarClock", group: "financeiro", perm: "ACESSO_FECHAMENTO_GERIR", modulo: "ACCESS" },
 
   // --------------------------------------------- JORNADAS E CALENDÁRIO
   { label: "Jornadas", path: "/access/jornadas", icon: "Timer", group: "jornadas", perm: "ACESSO_JORNADAS_GERIR", modulo: "ACCESS" },
@@ -171,6 +179,8 @@ export const menuItems = [
     perm: "ACESSO_EQUIPAMENTOS_GERIR",
     modulo: "ACCESS",
   },
+  { label: "Biometria Facial", path: "/access/biometria", icon: "UserPlus", group: "equipamentos", perm: "ACESSO_BIOMETRIA_GERIR", modulo: "ACCESS" },
+  { label: "Agentes Locais", path: "/access/agentes", icon: "Network", group: "equipamentos", perm: "ACESSO_EQUIPAMENTOS_GERIR", modulo: "ACCESS" },
   { label: "Painéis e TVs", path: "/access/paineis", icon: "Monitor", group: "equipamentos", perm: "ACESSO_ESTRUTURA_GERIR", modulo: "ACCESS" },
   { label: "Dispositivos", path: "/dispositivos", icon: "Cpu", group: "equipamentos", perm: "ACESSO_EQUIPAMENTOS_GERIR" },
 
@@ -178,6 +188,7 @@ export const menuItems = [
   { label: "Usuários", path: "/usuarios", icon: "UserCog", group: "sistema", perm: "USUARIOS_VER" },
   { label: "Perfis e Permissões", path: "/perfis", icon: "ShieldCheck", group: "sistema", perm: "PERFIS_GERIR" },
   { label: "Auditoria", path: "/auditoria", icon: "History", group: "sistema", perm: "AUDITORIA_VER" },
+  { label: "Privacidade (LGPD)", path: "/lgpd", icon: "Lock", group: "sistema", perm: "ESCOLA_GERIR" },
   { label: "Escolas", path: "/escolas", icon: "School", group: "sistema", perm: "ESCOLA_VER" },
 ];
 

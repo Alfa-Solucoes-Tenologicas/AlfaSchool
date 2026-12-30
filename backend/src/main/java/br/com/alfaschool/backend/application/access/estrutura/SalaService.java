@@ -1,5 +1,6 @@
 package br.com.alfaschool.backend.application.access.estrutura;
 
+import br.com.alfaschool.backend.shared.TenantReferencia;
 import br.com.alfaschool.backend.application.access.estrutura.dto.SalaRequest;
 import br.com.alfaschool.backend.application.access.estrutura.dto.SalaResponse;
 import br.com.alfaschool.backend.domain.access.estrutura.AccSala;
@@ -24,20 +25,22 @@ public class SalaService {
     private final AccSalaRepository salaRepository;
     private final AccZonaRepository zonaRepository;
     private final AccTurmaSalaRepository turmaSalaRepository;
+    private final br.com.alfaschool.backend.infrastructure.persistence.repository.UnitRepository unitRepository;
 
     public SalaService(AccSalaRepository salaRepository,
                        AccZonaRepository zonaRepository,
-                       AccTurmaSalaRepository turmaSalaRepository) {
+                       AccTurmaSalaRepository turmaSalaRepository,
+            br.com.alfaschool.backend.infrastructure.persistence.repository.UnitRepository unitRepository) {
+        this.unitRepository = unitRepository;
         this.salaRepository = salaRepository;
         this.zonaRepository = zonaRepository;
         this.turmaSalaRepository = turmaSalaRepository;
     }
 
-    public Page<SalaResponse> list(UUID unitId, Pageable pageable) {
+    public Page<SalaResponse> list(UUID unitId, String q, Pageable pageable) {
         UUID tenantId = tenantObrigatorio();
-        Page<AccSala> pagina = unitId != null
-                ? salaRepository.findByTenantIdAndUnitIdAndDeletedFalse(tenantId, unitId, pageable)
-                : salaRepository.findByTenantIdAndDeletedFalse(tenantId, pageable);
+        Page<AccSala> pagina = salaRepository.buscar(
+                tenantId, unitId, q == null || q.isBlank() ? null : q.trim(), pageable);
         return pagina.map(SalaResponse::from);
     }
 
@@ -54,6 +57,7 @@ public class SalaService {
     @Transactional
     public SalaResponse create(SalaRequest request) {
         UUID tenantId = tenantObrigatorio();
+        TenantReferencia.exigir(unitRepository, request.unitId(), "Unidade não encontrada nesta escola.");
         AccSala sala = new AccSala();
         sala.setTenantId(tenantId);
         sala.setUnitId(request.unitId());

@@ -6,6 +6,7 @@ import { Icon } from "../../components/Icon";
 import { LinhasEstado } from "../../components/access/EstadoLista";
 import { Feedback } from "../../components/access/Feedback";
 import { ConfirmarModal } from "../../components/access/ConfirmarModal";
+import { useRefAtual } from "../../hooks/useRefAtual";
 import "../../styles/accessCadastros.css";
 
 const PAGE_SIZE = 20;
@@ -71,10 +72,11 @@ export function PortariasPage() {
     },
     [busca, filtroUnidade, filtroTipo]
   );
+  const carregarAtual = useRefAtual(carregar);
 
   useEffect(() => {
     carregar(0);
-    carregarAuxiliar("/unidades?size=200").then(setUnidades);
+    carregarAuxiliar("/unidades", (mensagem) => setFeedback({ tipo: "erro", mensagem })).then(setUnidades);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
@@ -217,7 +219,7 @@ export function PortariasPage() {
                 setBusca("");
                 setFiltroUnidade("");
                 setFiltroTipo("");
-                setTimeout(() => carregar(0), 0);
+                setTimeout(() => carregarAtual.current(0), 0);
               }}
             >
               Limpar

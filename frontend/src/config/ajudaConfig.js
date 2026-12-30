@@ -153,9 +153,13 @@ export const ajudaPorTela = {
   },
 
   "/professores": {
-    oQueE: "O cadastro dos professores e as turmas e disciplinas de cada um.",
-    comoUsar: ["O vínculo professor-turma-disciplina é o que libera o diário de classe para ele."],
-    regras: [],
+    oQueE: "O cadastro dos professores da escola.",
+    comoUsar: [
+      "Ligue cada professor às turmas e disciplinas dele na tela Professores nas Turmas.",
+    ],
+    regras: [
+      "Professor com turma vinculada não pode ser excluído: mude a situação para inativo.",
+    ],
   },
 
   "/turmas": {
@@ -167,30 +171,45 @@ export const ajudaPorTela = {
   "/matriculas": {
     oQueE: "A ligação entre o aluno e a turma, com número, data e situação.",
     comoUsar: [
-      "Uma matrícula pode ser trancada, cancelada, reativada ou concluída.",
       "É a matrícula ativa que coloca o aluno nas listas de frequência e de notas.",
+      "Para mudar o aluno de turma, use Editar: as notas acompanham.",
     ],
     regras: [
+      "Transferir e reativar exigem vaga na turma.",
       "Cancelar tira o aluno da turma e das listas. Dá para reativar depois, mas o período cancelado fica registrado.",
+      "Concluir a matrícula grava o aluno como aprovado. Confira o boletim antes.",
     ],
   },
 
   "/cursos": {
-    oQueE: "Os cursos oferecidos, com carga horária e critérios de aprovação.",
-    comoUsar: ["A nota e a frequência mínimas definidas aqui valem para o boletim das turmas do curso."],
-    regras: [],
+    oQueE: "Os cursos oferecidos pela escola, com carga horária e nível de ensino.",
+    comoUsar: [
+      "O nível de ensino escolhe a regra de aprovação usada nas turmas do curso.",
+    ],
+    regras: [
+      "As mínimas de nota e frequência do curso são informativas. Quem aprova ou reprova são as Regras de Aprovação.",
+    ],
   },
 
   "/disciplinas": {
-    oQueE: "As disciplinas e a matriz curricular de cada curso.",
-    comoUsar: ["A matriz define quais disciplinas cada turma tem, e em qual período."],
-    regras: [],
+    oQueE: "As matérias que a escola ensina.",
+    comoUsar: [
+      "Depois de cadastrar, monte a grade de cada curso em Matriz Curricular.",
+    ],
+    regras: [
+      "Disciplina em uso não pode ser excluída: desative-a.",
+    ],
   },
 
   "/frequencia": {
-    oQueE: "A chamada: presença por turma, disciplina e data.",
-    comoUsar: ["Escolha turma, disciplina e data; a lista vem com os alunos matriculados."],
-    regras: ["A frequência é diferente da permanência: uma é a chamada da aula, a outra é o tempo na escola medido pelos leitores."],
+    oQueE: "A chamada: presença por turma, disciplina, data e número da aula.",
+    comoUsar: [
+      "Marque quem faltou e salve a chamada inteira de uma vez.",
+    ],
+    regras: [
+      "Só aceita datas dentro do período da turma.",
+      "A frequência é diferente da permanência: uma é a chamada da aula, a outra é o tempo na escola medido pelos leitores.",
+    ],
   },
 
   "/conteudo-ministrado": {
@@ -200,32 +219,179 @@ export const ajudaPorTela = {
   },
 
   "/avaliacoes": {
-    oQueE: "As avaliações de cada turma e disciplina, com peso e data.",
-    comoUsar: ["Crie a avaliação antes de lançar as notas — é ela que dá a coluna no diário."],
-    regras: [],
+    oQueE: "As provas e os trabalhos que formam a média, com peso e data.",
+    comoUsar: [
+      "Crie a avaliação e clique em Notas para lançar.",
+    ],
+    regras: [
+      "Com nota lançada, a turma e a disciplina da avaliação não mudam mais.",
+      "Excluir a avaliação apaga as notas dela.",
+    ],
   },
 
   "/notas": {
-    oQueE: "O lançamento das notas dos alunos por avaliação.",
-    comoUsar: ["Escolha a avaliação e lance as notas da turma de uma vez."],
+    oQueE: "As notas da turma por avaliação.",
+    comoUsar: [
+      "Escolha a avaliação, digite as notas e salve a turma de uma vez. Campo vazio fica sem nota.",
+    ],
     regras: [
+      "Uma nota inválida impede salvar todas: nada é gravado pela metade.",
       "Toda alteração de nota fica registrada: quem mudou, de quanto para quanto e quando. É o que a escola apresenta se um responsável contestar.",
     ],
   },
 
   "/boletim": {
     oQueE: "O boletim do aluno, com médias, frequência e situação final.",
-    comoUsar: ["Gere por matrícula; o cálculo usa os critérios do curso."],
-    regras: [],
+    comoUsar: [
+      "Escolha a turma e o aluno. Para entregar à família, use Imprimir.",
+    ],
+    regras: [
+      "A situação segue as Regras de Aprovação do tipo de ensino do curso.",
+    ],
+  },
+
+  "/matriz-curricular": {
+    oQueE: "As disciplinas de cada curso, por período.",
+    comoUsar: [
+      "Escolha o curso e inclua as disciplinas, com a carga horária de cada uma.",
+    ],
+    regras: [
+      "Disciplina da matriz aparece no boletim mesmo antes de ter nota.",
+    ],
+  },
+
+  "/vinculos-professores": {
+    oQueE: "Quem dá cada disciplina em cada turma.",
+    comoUsar: [
+      "Escolha o professor, a turma e a disciplina.",
+    ],
+    regras: [
+      "O vínculo ainda não limita o que o professor vê: ele enxerga todas as turmas da escola.",
+    ],
+  },
+
+  "/regras-aprovacao": {
+    oQueE: "A média e a frequência que aprovam, por tipo de ensino.",
+    comoUsar: [
+      "Edite a regra do tipo de ensino ou restaure o padrão.",
+    ],
+    regras: [
+      "O boletim passa a usar a regra nova na hora. Em Médias e Resultado, use Recalcular.",
+    ],
+  },
+
+  "/medias": {
+    oQueE: "Média, frequência e situação da turma em uma disciplina.",
+    comoUsar: [
+      "Escolha a turma e a disciplina.",
+    ],
+    regras: [
+      "A média é recalculada sozinha a cada nota lançada. O botão Recalcular serve para depois de mudar uma regra de aprovação.",
+    ],
+  },
+
+  "/meu-perfil": {
+    oQueE: "Os seus dados de acesso e a troca da sua senha.",
+    comoUsar: [
+      "Para trocar a senha, informe a atual e repita a nova.",
+    ],
+    regras: [
+      "Esqueceu a senha? Peça uma provisória a quem administra os usuários da escola.",
+    ],
   },
 
   "/financeiro": {
-    oQueE: "Planos, contratos e cobranças.",
+    oQueE: "Onde a escola cadastra os planos de cobrança, liga cada aluno a um plano por contrato e acompanha o que está a vencer, vencido e recebido.",
     comoUsar: [
-      "O plano é o que se oferece; o contrato liga um aluno a um plano; a cobrança é a parcela.",
-      "As horas excedentes apuradas na permanência são a base da cobrança extra.",
+      "Em Planos, cadastre o valor de cada cobrança e de quanto em quanto tempo ela se repete.",
+      "Em Contratos, clique em Novo contrato e escolha o aluno e o plano. A data de início é também o dia do vencimento.",
+      "Em Cobranças, clique em Receber quando a família pagar. Se foi engano, filtre por Pagas e use Estornar.",
+      "Para matrícula, material ou hora excedente, use Nova cobrança.",
     ],
-    regras: ["Encerrar um contrato não tem desfazer pela tela — seria preciso lançar um contrato novo."],
+    regras: [
+      "A cobrança do mês corrente é emitida sozinha para todo contrato ativo, e nunca duas vezes no mesmo mês.",
+      "Mudar o valor do plano só afeta as próximas cobranças.",
+      "Encerrar o contrato cancela o que ainda ia vencer; o que já venceu continua em aberto.",
+      "Estornar não devolve dinheiro: só reabre a cobrança.",
+    ],
+  },
+
+  "/access/notificacoes": {
+    oQueE: "Os avisos automáticos às famílias e a situação de cada envio.",
+    comoUsar: [
+      "Configure o canal, envie um teste e ajuste os modelos de mensagem.",
+      "Registre o aceite do responsável antes de esperar que ele receba.",
+    ],
+    regras: [
+      "Modo simulado não chega à família: serve só para conferir o texto.",
+      "Sem aceite do responsável não há envio.",
+      "Dá para reenviar até 24 horas depois.",
+      "O aviso nunca leva foto nem biometria.",
+    ],
+  },
+
+  "/access/agentes": {
+    oQueE: "O acesso do programa instalado na escola que conversa com os leitores.",
+    comoUsar: [
+      "Crie a credencial, copie o segredo e informe-o no programa.",
+    ],
+    regras: [
+      "O segredo aparece uma única vez.",
+      "Revogar impede novas entradas; uma sessão já aberta vale até expirar.",
+    ],
+  },
+
+  "/access/biometria": {
+    oQueE: "Os rostos cadastrados, o consentimento e a situação em cada leitor.",
+    comoUsar: [
+      "Escolha a pessoa, registre a base legal e o consentimento, adicione a foto e sincronize.",
+    ],
+    regras: [
+      "Sem consentimento não há cadastro.",
+      "Ao revogar o consentimento, confira os leitores com remoção pendente e apague o rosto direto neles.",
+    ],
+  },
+
+  "/access/fechamentos": {
+    oQueE: "O fechamento do mês de permanência, com as horas excedentes de cada aluno.",
+    comoUsar: [
+      "Resolva os dias inconsistentes em Permanência, feche a competência e exporte.",
+    ],
+    regras: [
+      "Mês fechado não é recalculado.",
+      "Reabrir exige motivo, que fica registrado.",
+      "O fechamento não cria cobrança: lance o valor em Financeiro, como cobrança avulsa.",
+    ],
+  },
+
+  "/access/retiradas": {
+    oQueE: "Quem levou cada aluno, quando e quem liberou.",
+    comoUsar: [
+      "Filtre por período, aluno ou situação e abra a retirada para ver cada etapa.",
+    ],
+    regras: [
+      "Chamado, entrega e saída são registros separados.",
+    ],
+  },
+
+  "/access/portal-familias": {
+    oQueE: "Quais responsáveis entram no Portal da Família.",
+    comoUsar: [
+      "Crie o acesso pelo e-mail do responsável ou vincule um usuário que já existe.",
+    ],
+    regras: [
+      "O responsável vê somente os próprios alunos.",
+    ],
+  },
+
+  "/lgpd": {
+    oQueE: "Tudo o que a escola guarda sobre um aluno, para atender a um pedido da família.",
+    comoUsar: [
+      "Busque o aluno, confira os dados e exporte ou imprima.",
+    ],
+    regras: [
+      "Entregue somente ao titular ou ao responsável legal.",
+    ],
   },
 
   "/access/jornadas": {
@@ -345,9 +511,14 @@ export const ajudaPorTela = {
   },
 
   "/auditoria": {
-    oQueE: "O registro de quem fez o quê no sistema, com data, hora e IP.",
-    comoUsar: ["Use para investigar uma alteração: quem mudou uma nota, quem emitiu um relatório de dados, quem ajustou uma permanência."],
-    regras: ["A trilha não é editável. É o que responde à pergunta 'quem fez isso?' meses depois."],
+    oQueE: "O registro de quem fez o quê no sistema: entradas, cadastros criados, alterados e excluídos, troca de senha e de permissões.",
+    comoUsar: [
+      "Filtre por módulo, pessoa ou período para achar um acontecimento.",
+    ],
+    regras: [
+      "Ninguém altera nem apaga o registro pela tela.",
+      "Cadastros comuns só aparecem aqui a partir de 30/12/2026, quando o registro passou a cobri-los.",
+    ],
   },
 
   "/saas/redes": {

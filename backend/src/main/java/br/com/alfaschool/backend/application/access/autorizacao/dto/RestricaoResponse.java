@@ -30,15 +30,22 @@ public record RestricaoResponse(
         boolean ativo,
         UUID registradoPorUserId,
         Instant createdAt,
-        Instant updatedAt
+        Instant updatedAt,
+        String alunoNome
 ) {
+    public RestricaoResponse comAluno(String nome) {
+        return new RestricaoResponse(id, tenantId, alunoId, pessoaAutorizadaId, pessoaNome, pessoaCpf, tipo,
+                numeroProcesso, orgaoEmissor, descricao, temDocumento, vigenciaInicio, vigenciaFim, ativo,
+                registradoPorUserId, createdAt, updatedAt, nome);
+    }
+
     public static RestricaoResponse from(Restricao r) {
         return new RestricaoResponse(
                 r.getId(), r.getTenantId(), r.getAlunoId(), r.getPessoaAutorizadaId(),
                 r.getPessoaNome(), r.getPessoaCpf(), r.getTipo(), r.getNumeroProcesso(), r.getOrgaoEmissor(), r.getDescricao(),
                 r.getDocumentoKey() != null && !r.getDocumentoKey().isBlank(),
                 r.getVigenciaInicio(), r.getVigenciaFim(), r.isAtivo(),
-                r.getRegistradoPorUserId(), r.getCreatedAt(), r.getUpdatedAt()
+                r.getRegistradoPorUserId(), r.getCreatedAt(), r.getUpdatedAt(), null
         );
     }
 }

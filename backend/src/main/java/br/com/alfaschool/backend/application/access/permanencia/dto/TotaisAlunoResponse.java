@@ -15,7 +15,9 @@ public record TotaisAlunoResponse(
         long minutosPermanencia,
         long minutosPrevistos,
         long minutosExcedente,
-        long minutosAntecipacao
+        long minutosAntecipacao,
+        String alunoNome,
+        String turmaNome
 ) {
     public static TotaisAlunoResponse from(AccPresencaRepository.TotaisAluno t) {
         return new TotaisAlunoResponse(
@@ -24,7 +26,12 @@ public record TotaisAlunoResponse(
                 valor(t.getMinutosPermanencia()),
                 valor(t.getMinutosPrevistos()),
                 valor(t.getMinutosExcedente()),
-                valor(t.getMinutosAntecipacao()));
+                valor(t.getMinutosAntecipacao()), null, null);
+    }
+
+    public TotaisAlunoResponse comNomes(String alunoNome, String turmaNome) {
+        return new TotaisAlunoResponse(alunoId, dias, minutosPermanencia, minutosPrevistos,
+                minutosExcedente, minutosAntecipacao, alunoNome, turmaNome);
     }
 
     private static long valor(Long v) {

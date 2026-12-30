@@ -43,10 +43,9 @@ export function TokenUnico({ aberto, token, titulo = "Token gerado", descricao, 
         </button>
       }
     >
-      <Aviso tipo="alerta" titulo="Este token aparece uma única vez">
+      <Aviso tipo="alerta" titulo="Este valor aparece uma única vez">
         Ao fechar esta janela o valor não poderá ser consultado de novo — o servidor guarda
-        apenas o resumo criptográfico. Se você perder, será preciso gerar um novo, e o
-        anterior deixa de funcionar.
+        apenas o resumo criptográfico. Se você perder, será preciso gerar outro.
       </Aviso>
 
       {descricao && <p className="form-hint mt-2">{descricao}</p>}

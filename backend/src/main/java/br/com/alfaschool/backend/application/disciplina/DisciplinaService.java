@@ -1,5 +1,11 @@
 package br.com.alfaschool.backend.application.disciplina;
 
+import br.com.alfaschool.backend.shared.TenantReferencia;
+import br.com.alfaschool.backend.infrastructure.persistence.repository.MatrizCurricularRepository;
+import br.com.alfaschool.backend.infrastructure.persistence.repository.ProfessorTurmaDisciplinaRepository;
+import br.com.alfaschool.backend.infrastructure.persistence.repository.FrequenciaRepository;
+import br.com.alfaschool.backend.infrastructure.persistence.repository.AvaliacaoRepository;
+import br.com.alfaschool.backend.infrastructure.persistence.repository.CursoRepository;
 import br.com.alfaschool.backend.application.disciplina.dto.DisciplinaRequest;
 import br.com.alfaschool.backend.application.disciplina.dto.DisciplinaResponse;
 import br.com.alfaschool.backend.domain.disciplina.Disciplina;
@@ -20,7 +26,23 @@ public class DisciplinaService {
 
     private final DisciplinaRepository disciplinaRepository;
 
-    public DisciplinaService(DisciplinaRepository disciplinaRepository) {
+    private final CursoRepository cursoRepository;
+    private final AvaliacaoRepository avaliacaoRepository;
+    private final FrequenciaRepository frequenciaRepository;
+    private final ProfessorTurmaDisciplinaRepository vinculoRepository;
+    private final MatrizCurricularRepository matrizRepository;
+
+    public DisciplinaService(DisciplinaRepository disciplinaRepository,
+                             CursoRepository cursoRepository,
+                             AvaliacaoRepository avaliacaoRepository,
+                             FrequenciaRepository frequenciaRepository,
+                             ProfessorTurmaDisciplinaRepository vinculoRepository,
+                             MatrizCurricularRepository matrizRepository) {
+        this.cursoRepository = cursoRepository;
+        this.avaliacaoRepository = avaliacaoRepository;
+        this.frequenciaRepository = frequenciaRepository;
+        this.vinculoRepository = vinculoRepository;
+        this.matrizRepository = matrizRepository;
         this.disciplinaRepository = disciplinaRepository;
     }
 
@@ -77,11 +99,24 @@ public class DisciplinaService {
         Disciplina d = disciplinaRepository.findById(id)
                 .filter(x -> tenantId.equals(x.getTenantId()) && !Boolean.TRUE.equals(x.getDeleted()))
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Disciplina não encontrada"));
+        if (avaliacaoRepository.existsByTenantIdAndDisciplinaIdAndDeletedFalse(tenantId, id)
+                || frequenciaRepository.existsByTenantIdAndDisciplinaIdAndDeletedFalse(tenantId, id)) {
+            throw emUso("A disciplina já tem avaliações ou chamadas registradas. Desative-a em vez de excluir.");
+        }
+        if (vinculoRepository.existsByTenantIdAndDisciplinaIdAndDeletedFalse(tenantId, id)
+                || matrizRepository.existsByTenantIdAndDisciplinaIdAndDeletedFalse(tenantId, id)) {
+            throw emUso("A disciplina está na matriz de um curso ou tem professor vinculado. Remova esses vínculos antes.");
+        }
         d.setDeleted(true);
         disciplinaRepository.save(d);
     }
 
+    private static ResponseStatusException emUso(String motivo) {
+        return new ResponseStatusException(HttpStatus.CONFLICT, motivo);
+    }
+
     private void applyRequest(Disciplina d, DisciplinaRequest req) {
+        TenantReferencia.exigir(cursoRepository, req.cursoId(), "Curso não encontrado nesta escola.");
         d.setNome(req.nome().trim());
         d.setCodigo(req.codigo());
         d.setCargaHoraria(req.cargaHoraria());

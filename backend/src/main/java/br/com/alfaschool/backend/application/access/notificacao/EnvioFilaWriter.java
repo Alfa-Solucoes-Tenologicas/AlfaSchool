@@ -129,13 +129,15 @@ public class EnvioFilaWriter {
 
     /** Devolve um envio FALHOU para a fila (reenvio manual pelo operador). */
     @Transactional(propagation = Propagation.REQUIRES_NEW)
-    public void reabrir(UUID envioId) {
-        envioRepository.findById(envioId).ifPresent(e -> {
+    public Optional<AccNotificacaoEnvio> reabrir(UUID envioId) {
+        return envioRepository.findById(envioId).map(e -> {
             e.setStatus(StatusEnvio.PENDENTE);
             e.setErro(null);
             e.setTentativas(0);
             e.setAgendadoPara(Instant.now());
-            envioRepository.save(e);
+            e.setProviderMessageId(null);
+            e.setEnviadoEm(null);
+            return envioRepository.save(e);
         });
     }
 

@@ -15,6 +15,8 @@ public interface ResponsavelRepository extends JpaRepository<Responsavel, UUID> 
 
     List<Responsavel> findByTenantIdAndAlunoIdAndDeletedFalse(UUID tenantId, UUID alunoId);
 
+    java.util.Optional<Responsavel> findFirstByTenantIdAndUserIdAndDeletedFalse(UUID tenantId, UUID userId);
+
     Page<Responsavel> findByTenantIdAndDeletedFalse(UUID tenantId, Pageable pageable);
 
     @Query("SELECT r FROM Responsavel r WHERE r.tenantId = :tenantId AND r.deleted = false AND (LOWER(r.nome) LIKE LOWER(CONCAT('%', :search, '%')) OR r.cpf LIKE CONCAT('%', :search, '%') OR LOWER(r.email) LIKE LOWER(CONCAT('%', :search, '%')))")

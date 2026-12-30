@@ -1,5 +1,5 @@
 import { useState, useEffect, useCallback } from "react";
-import { accessApi, carregarAuxiliar, comoLista, comoTotal, qs } from "../../services/accessCadastrosApi";
+import { accessApi, comoLista, comoTotal, qs } from "../../services/accessCadastrosApi";
 import { Modal } from "../../components/Modal";
 import { Pagination } from "../../components/Pagination";
 import { Icon } from "../../components/Icon";
@@ -7,6 +7,9 @@ import { LinhasEstado } from "../../components/access/EstadoLista";
 import { Feedback } from "../../components/access/Feedback";
 import { exportarCsv } from "../../utils/exportCsv";
 import { formatarDataHora, hojeIso } from "../../utils/tempo";
+import { useRefAtual } from "../../hooks/useRefAtual";
+import { SePermitido } from "../../components/SePermitido";
+import { SeletorAluno } from "../../components/SeletorAluno";
 import "../../styles/accessCadastros.css";
 
 const PAGE_SIZE = 20;
@@ -42,14 +45,13 @@ const STATUS = [
 const FORM_VAZIO = {
   tipo: "TENTATIVA_NAO_AUTORIZADA",
   gravidade: "MEDIA",
-  alunoId: "",
+  aluno: null,
   dataHora: "",
   descricao: "",
 };
 
 export function OcorrenciasPage() {
   const [itens, setItens] = useState([]);
-  const [alunos, setAlunos] = useState([]);
   const [total, setTotal] = useState(0);
   const [pagina, setPagina] = useState(0);
   const [carregando, setCarregando] = useState(true);
@@ -67,7 +69,7 @@ export function OcorrenciasPage() {
   const [erroForm, setErroForm] = useState("");
 
   const [tratar, setTratar] = useState(null);
-  const [formTrativa, setFormTrativa] = useState({ tratativa: "", status: "TRATADA" });
+  const [formTrativa, setFormTrativa] = useState({ tratativa: "", fechar: true });
   const [errosTrativa, setErrosTrativa] = useState({});
   const [tratando, setTratando] = useState(false);
   const [erroTrativa, setErroTrativa] = useState("");
@@ -102,10 +104,10 @@ export function OcorrenciasPage() {
     },
     [filtroTipo, filtroGravidade, filtroStatus, busca]
   );
+  const carregarAtual = useRefAtual(carregar);
 
   useEffect(() => {
     carregar(0);
-    carregarAuxiliar("/alunos?size=500").then(setAlunos);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
@@ -124,6 +126,7 @@ export function OcorrenciasPage() {
     if (!form.tipo) e.tipo = "Escolha o tipo.";
     if (!form.gravidade) e.gravidade = "Escolha a gravidade.";
     if (!form.dataHora) e.dataHora = "Informe quando aconteceu.";
+    else if (new Date(form.dataHora) > new Date()) e.dataHora = "O horário ainda não chegou.";
     if (form.descricao.trim().length < 10) e.descricao = "Descreva o que aconteceu (mínimo 10 caracteres).";
     setErros(e);
     return Object.keys(e).length === 0;
@@ -136,7 +139,7 @@ export function OcorrenciasPage() {
     const r = await accessApi.post("/access/ocorrencias", {
       tipo: form.tipo,
       gravidade: form.gravidade,
-      alunoId: form.alunoId || null,
+      alunoId: form.aluno?.id || null,
       ocorridoEm: new Date(form.dataHora).toISOString(),
       descricao: form.descricao.trim(),
     });
@@ -152,7 +155,7 @@ export function OcorrenciasPage() {
 
   const abrirTratamento = (item) => {
     setTratar(item);
-    setFormTrativa({ tratativa: "", status: "TRATADA" });
+    setFormTrativa({ tratativa: item.tratativa || "", fechar: true });
     setErrosTrativa({});
     setErroTrativa("");
   };
@@ -168,15 +171,27 @@ export function OcorrenciasPage() {
     setErroTrativa("");
     const r = await accessApi.post(`/access/ocorrencias/${tratar.id}/tratar`, {
       tratativa: formTrativa.tratativa.trim(),
-      status: formTrativa.status,
     });
-    setTratando(false);
     if (!r.ok) {
+      setTratando(false);
       setErroTrativa(r.erro);
       return;
     }
+    if (formTrativa.fechar) {
+      const f = await accessApi.post(`/access/ocorrencias/${tratar.id}/fechar`);
+      if (!f.ok) {
+        setTratando(false);
+        setErroTrativa(`A tratativa foi salva, mas a ocorrência não foi fechada: ${f.erro}`);
+        carregar(pagina);
+        return;
+      }
+    }
+    setTratando(false);
     setTratar(null);
-    setFeedback({ tipo: "sucesso", mensagem: "Tratativa registrada." });
+    setFeedback({
+      tipo: "sucesso",
+      mensagem: formTrativa.fechar ? "Tratativa registrada e ocorrência fechada." : "Tratativa registrada. A ocorrência continua aberta.",
+    });
     carregar(pagina);
   };
 
@@ -207,9 +222,11 @@ export function OcorrenciasPage() {
           <button className="btn btn-secondary" onClick={exportar} disabled={itens.length === 0}>
             <Icon name="Download" size={14} /> CSV
           </button>
-          <button className="btn btn-brand" onClick={abrirNova}>
-            <Icon name="Plus" size={14} /> Nova Ocorrência
-          </button>
+          <SePermitido perm="ACESSO_OCORRENCIAS_TRATAR">
+            <button className="btn btn-brand" onClick={abrirNova}>
+              <Icon name="Plus" size={14} /> Nova Ocorrência
+            </button>
+          </SePermitido>
         </div>
       </div>
 
@@ -221,6 +238,7 @@ export function OcorrenciasPage() {
             <div className="form-field" style={{ flex: 1 }}>
               <input
                 className="form-input"
+                aria-label="Buscar na descrição"
                 placeholder="Buscar na descrição..."
                 value={busca}
                 onChange={(e) => setBusca(e.target.value)}
@@ -228,7 +246,7 @@ export function OcorrenciasPage() {
               />
             </div>
             <div className="form-field">
-              <select className="form-select" value={filtroTipo} onChange={(e) => setFiltroTipo(e.target.value)}>
+              <select className="form-select" aria-label="Tipo" value={filtroTipo} onChange={(e) => setFiltroTipo(e.target.value)}>
                 <option value="">Todos os tipos</option>
                 {TIPOS.map((t) => (
                   <option key={t.valor} value={t.valor}>
@@ -252,7 +270,7 @@ export function OcorrenciasPage() {
               </select>
             </div>
             <div className="form-field">
-              <select className="form-select" value={filtroStatus} onChange={(e) => setFiltroStatus(e.target.value)}>
+              <select className="form-select" aria-label="Status" value={filtroStatus} onChange={(e) => setFiltroStatus(e.target.value)}>
                 <option value="">Todos os status</option>
                 {STATUS.map((s) => (
                   <option key={s.valor} value={s.valor}>
@@ -271,7 +289,7 @@ export function OcorrenciasPage() {
                 setFiltroTipo("");
                 setFiltroGravidade("");
                 setFiltroStatus("");
-                setTimeout(() => carregar(0), 0);
+                setTimeout(() => carregarAtual.current(0), 0);
               }}
             >
               Limpar
@@ -339,9 +357,11 @@ export function OcorrenciasPage() {
                         <Icon name="Eye" size={13} />
                       </button>
                       {item.status !== "FECHADA" && (
-                        <button className="btn btn-secondary btn-sm" onClick={() => abrirTratamento(item)}>
-                          <Icon name="CheckSquare" size={13} /> Tratar
-                        </button>
+                        <SePermitido perm="ACESSO_OCORRENCIAS_TRATAR">
+                          <button className="btn btn-secondary btn-sm" onClick={() => abrirTratamento(item)}>
+                            <Icon name="CheckSquare" size={13} /> Tratar
+                          </button>
+                        </SePermitido>
                       )}
                     </div>
                   </td>
@@ -409,18 +429,17 @@ export function OcorrenciasPage() {
           <div className="form-grid-2">
             <div className="form-field">
               <label className="form-label" htmlFor="ocorrencias-aluno-id">Aluno envolvido</label>
-              <select id="ocorrencias-aluno-id"
-                className="form-select"
-                value={form.alunoId}
-                onChange={(e) => setForm((p) => ({ ...p, alunoId: e.target.value }))}
+              <SePermitido
+                perm="ALUNOS_VER"
+                fallback={<span className="form-hint">Seu perfil não consulta a lista de alunos. Escreva o nome na descrição.</span>}
               >
-                <option value="">Nenhum / não se aplica</option>
-                {alunos.map((a) => (
-                  <option key={a.id} value={a.id}>
-                    {a.nome}
-                  </option>
-                ))}
-              </select>
+                <SeletorAluno
+                  id="ocorrencias-aluno-id"
+                  aluno={form.aluno}
+                  onEscolher={(aluno) => setForm((p) => ({ ...p, aluno }))}
+                />
+                <span className="form-hint">Deixe em branco se não houver aluno envolvido.</span>
+              </SePermitido>
             </div>
             <div className="form-field">
               <label className="form-label required" htmlFor="ocorrencias-data-hora">Quando aconteceu</label>
@@ -507,16 +526,16 @@ export function OcorrenciasPage() {
                 )}
               </div>
               <div className="form-field">
-                <label className="form-label required" htmlFor="ocorrencias-situa-o-ap-s-o-tratamento">Situação após o tratamento</label>
-                <select id="ocorrencias-situa-o-ap-s-o-tratamento"
+                <label className="form-label required" htmlFor="ocorrencias-situacao">Depois de registrar</label>
+                <select id="ocorrencias-situacao"
                   className="form-select"
-                  value={formTrativa.status}
-                  onChange={(e) => setFormTrativa((p) => ({ ...p, status: e.target.value }))}
+                  value={formTrativa.fechar ? "FECHAR" : "MANTER"}
+                  onChange={(e) => setFormTrativa((p) => ({ ...p, fechar: e.target.value === "FECHAR" }))}
                 >
-                  <option value="EM_ANALISE">Em análise — segue pendente</option>
-                  <option value="TRATADA">Tratada — resolvida</option>
-                  <option value="CANCELADA">Cancelada — registro indevido</option>
+                  <option value="FECHAR">Fechar a ocorrência</option>
+                  <option value="MANTER">Manter em tratativa, ainda há o que fazer</option>
                 </select>
+                {formTrativa.fechar && <span className="form-hint">Ocorrência fechada não pode mais ser alterada.</span>}
               </div>
             </div>
           </>
@@ -538,7 +557,7 @@ export function OcorrenciasPage() {
             <div className="ac-kv mb-4">
               <div className="ac-kv-item">
                 <span className="ac-kv-rot">Quando</span>
-                <span className="ac-kv-val">{formatarDataHora(detalhe.dataHora)}</span>
+                <span className="ac-kv-val">{formatarDataHora(detalhe.ocorridoEm)}</span>
               </div>
               <div className="ac-kv-item">
                 <span className="ac-kv-rot">Tipo</span>
@@ -556,10 +575,6 @@ export function OcorrenciasPage() {
                 <span className="ac-kv-rot">Aluno</span>
                 <span className="ac-kv-val">{detalhe.alunoNome || "—"}</span>
               </div>
-              <div className="ac-kv-item">
-                <span className="ac-kv-rot">Registrada por</span>
-                <span className="ac-kv-val">{detalhe.registradaPor || "Sistema"}</span>
-              </div>
             </div>
 
             <div className="ac-subcard">
@@ -572,7 +587,7 @@ export function OcorrenciasPage() {
                 <div className="ac-subcard-titulo">Tratativa</div>
                 <p className="ac-meta">{detalhe.tratativa}</p>
                 <p className="ac-meta mt-2">
-                  Por <strong>{detalhe.tratadaPor || "—"}</strong> em {formatarDataHora(detalhe.tratadaEm)}
+                  Por <strong>{detalhe.tratadoPorNome || "—"}</strong> em {formatarDataHora(detalhe.tratadoEm)}
                 </p>
               </div>
             )}

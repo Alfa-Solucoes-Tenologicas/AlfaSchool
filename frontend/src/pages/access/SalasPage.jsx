@@ -6,6 +6,7 @@ import { Icon } from "../../components/Icon";
 import { LinhasEstado } from "../../components/access/EstadoLista";
 import { Feedback } from "../../components/access/Feedback";
 import { ConfirmarModal } from "../../components/access/ConfirmarModal";
+import { useRefAtual } from "../../hooks/useRefAtual";
 import "../../styles/accessCadastros.css";
 
 const PAGE_SIZE = 20;
@@ -70,11 +71,12 @@ export function SalasPage() {
     },
     [busca, filtroUnidade, filtroZona]
   );
+  const carregarAtual = useRefAtual(carregar);
 
   useEffect(() => {
     carregar(0);
-    carregarAuxiliar("/unidades?size=200").then(setUnidades);
-    carregarAuxiliar("/access/zonas?size=300").then(setZonas);
+    carregarAuxiliar("/unidades", (mensagem) => setFeedback({ tipo: "erro", mensagem })).then(setUnidades);
+    carregarAuxiliar("/access/zonas", (mensagem) => setFeedback({ tipo: "erro", mensagem })).then(setZonas);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
@@ -222,7 +224,7 @@ export function SalasPage() {
                 setBusca("");
                 setFiltroUnidade("");
                 setFiltroZona("");
-                setTimeout(() => carregar(0), 0);
+                setTimeout(() => carregarAtual.current(0), 0);
               }}
             >
               Limpar

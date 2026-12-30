@@ -3,35 +3,16 @@ import { api } from "./api";
 /**
  * Camada fina sobre o cliente HTTP para o módulo de Controle de Acesso.
  *
- * O módulo está sendo construído aos poucos no backend: enquanto um endpoint
- * não existir, a tela precisa degradar com uma mensagem clara em vez de
- * quebrar. Por isso as funções abaixo nunca lançam — devolvem um envelope
- * { ok, data, erro, indisponivel }.
+ * As funções não lançam: devolvem { ok, data, erro, status }. O `erro` é
+ * sempre o texto que o servidor mandou. Antes, qualquer 404 ou 503 virava
+ * "recurso ainda não publicado", e "Aluno não encontrado" ou "Não foi possível
+ * conferir a restrição judicial" nunca chegavam a quem estava operando.
  */
-
-const PADROES_INDISPONIVEL =
-  /(^|\D)(404|405|501|502|503)(\D|$)|not found|no static resource|no handler|failed to fetch|não implement|nao implement/i;
-
-export function endpointIndisponivel(err) {
-  // O cliente base passou a carregar err.status; quando não houver, cai no texto.
-  if (typeof err?.status === "number") return [404, 405, 501, 502, 503].includes(err.status);
-  return PADROES_INDISPONIVEL.test(err?.message || "");
-}
-
-export const MSG_INDISPONIVEL =
-  "Este recurso ainda não está publicado no servidor. A tela abriu normalmente, mas os dados só aparecem quando o endpoint existir.";
-
 async function envelope(promise) {
   try {
-    return { ok: true, data: await promise, erro: "", indisponivel: false };
+    return { ok: true, data: await promise, erro: "", status: 200 };
   } catch (err) {
-    const indisponivel = endpointIndisponivel(err);
-    return {
-      ok: false,
-      data: null,
-      indisponivel,
-      erro: indisponivel ? MSG_INDISPONIVEL : err.message || "Falha inesperada.",
-    };
+    return { ok: false, data: null, erro: err.message || "Falha inesperada.", status: err.status ?? 0 };
   }
 }
 
@@ -65,8 +46,37 @@ export function comoTotal(data) {
   return comoLista(data).length;
 }
 
-/** Carrega uma lista auxiliar (selects). Silencioso: select vazio é aceitável. */
-export async function carregarAuxiliar(url) {
-  const r = await accessApi.get(url);
-  return r.ok ? comoLista(r.data) : [];
+/**
+ * Carrega uma lista auxiliar (selects) INTEIRA. A API não entrega mais de 200
+ * linhas por página: pedir `size=500` devolvia 200 e o resto sumia do select
+ * sem aviso. `aoFalhar` recebe a mensagem de erro — select vazio sem explicação
+ * parece cadastro vazio.
+ */
+export async function carregarAuxiliar(caminho, aoFalhar) {
+  const sep = caminho.includes("?") ? "&" : "?";
+  const itens = [];
+  for (let page = 0; page < 25; page++) {
+    const r = await accessApi.get(`${caminho}${sep}page=${page}&size=200`);
+    if (!r.ok) {
+      aoFalhar?.(r.erro);
+      return itens;
+    }
+    const lote = comoLista(r.data);
+    itens.push(...lote);
+    if (lote.length === 0 || itens.length >= comoTotal(r.data)) break;
+  }
+  return itens;
+}
+
+const ESTRUTURA_VAZIA = { unidades: [], turmas: [], salas: [], portarias: [] };
+
+/**
+ * Nomes de unidade, turma, sala e portaria para montar filtro. Serve a quem
+ * usa o módulo sem poder abrir o cadastro da estrutura (portaria, secretaria,
+ * financeiro): os cadastros respondem 403 para esses perfis.
+ */
+export async function carregarEstrutura(aoFalhar) {
+  const r = await accessApi.get("/access/opcoes/estrutura");
+  if (!r.ok) aoFalhar?.(r.erro);
+  return { ...ESTRUTURA_VAZIA, ...(r.data || {}) };
 }

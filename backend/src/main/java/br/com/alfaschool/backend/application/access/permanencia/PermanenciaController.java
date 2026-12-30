@@ -119,9 +119,10 @@ public class PermanenciaController {
     @PostMapping("/fechamentos/{id}/reabrir")
     @PreAuthorize("isAuthenticated() and @moduloGuard.has('ACCESS') "
             + "and hasAuthority('PERM_ACESSO_FECHAMENTO_GERIR')")
-    public ResponseEntity<ApiResponse<FechamentoResponse>> reabrir(@PathVariable UUID id) {
+    public ResponseEntity<ApiResponse<FechamentoResponse>> reabrir(@PathVariable UUID id,
+                                                                    @Valid @RequestBody ReaberturaRequest request) {
         return ResponseEntity.ok(ApiResponse.of(200, "Competência reaberta com sucesso",
-                permanenciaService.reabrir(id)));
+                permanenciaService.reabrir(id, request.motivo())));
     }
 
     // -------------------------------------------------------- reprocessamento

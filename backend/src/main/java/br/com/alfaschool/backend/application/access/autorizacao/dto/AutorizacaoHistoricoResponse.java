@@ -16,13 +16,14 @@ public record AutorizacaoHistoricoResponse(
         UUID userId,
         String motivo,
         String ip,
-        Instant createdAt
+        Instant createdAt,
+        String userNome
 ) {
-    public static AutorizacaoHistoricoResponse from(AutorizacaoHistorico h) {
+    public static AutorizacaoHistoricoResponse from(AutorizacaoHistorico h, String userNome) {
         return new AutorizacaoHistoricoResponse(
                 h.getId(), h.getAutorizacaoId(), h.getAcao(),
                 h.getStatusAnterior(), h.getStatusNovo(),
-                h.getUserId(), h.getMotivo(), h.getIp(), h.getCreatedAt()
+                h.getUserId(), h.getMotivo(), h.getIp(), h.getCreatedAt(), userNome
         );
     }
 }

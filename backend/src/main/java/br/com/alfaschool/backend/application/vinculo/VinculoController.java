@@ -22,26 +22,24 @@ public class VinculoController {
         this.vinculoService = vinculoService;
     }
 
+    /** Sem filtro, todos da escola; com turma e/ou professor, so' os deles. */
     @GetMapping
-    @PreAuthorize("isAuthenticated() and hasAuthority('PERM_RESPONSAVEIS_VER')")
+    @PreAuthorize("isAuthenticated() and hasAuthority('PERM_TURMAS_VER')")
     public ResponseEntity<ApiResponse<List<VinculoResponse>>> list(
             @RequestParam(required = false) UUID turmaId,
             @RequestParam(required = false) UUID professorId) {
-        if (turmaId != null) {
-            return ResponseEntity.ok(ApiResponse.of(200, "Vínculos por turma", vinculoService.listByTurma(turmaId)));
-        }
-        return ResponseEntity.ok(ApiResponse.of(200, "Vínculos por professor", vinculoService.listByProfessor(professorId)));
+        return ResponseEntity.ok(ApiResponse.of(200, "Vínculos", vinculoService.list(turmaId, professorId)));
     }
 
     @PostMapping
-    @PreAuthorize("isAuthenticated() and hasAuthority('PERM_RESPONSAVEIS_GERIR')")
+    @PreAuthorize("isAuthenticated() and hasAuthority('PERM_TURMAS_GERIR')")
     public ResponseEntity<ApiResponse<VinculoResponse>> create(@Valid @RequestBody VinculoRequest request) {
         return ResponseEntity.status(HttpStatus.CREATED)
                 .body(ApiResponse.of(201, "Vínculo criado", vinculoService.create(request)));
     }
 
     @DeleteMapping("/{id}")
-    @PreAuthorize("isAuthenticated() and hasAuthority('PERM_RESPONSAVEIS_GERIR')")
+    @PreAuthorize("isAuthenticated() and hasAuthority('PERM_TURMAS_GERIR')")
     public ResponseEntity<ApiResponse<Void>> delete(@PathVariable UUID id) {
         vinculoService.delete(id);
         return ResponseEntity.ok(ApiResponse.of(200, "Vínculo removido", null));

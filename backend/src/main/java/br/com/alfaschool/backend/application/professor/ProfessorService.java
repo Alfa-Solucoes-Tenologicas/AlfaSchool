@@ -1,5 +1,6 @@
 package br.com.alfaschool.backend.application.professor;
 
+import br.com.alfaschool.backend.infrastructure.persistence.repository.ProfessorTurmaDisciplinaRepository;
 import br.com.alfaschool.backend.shared.TenantReferencia;
 import br.com.alfaschool.backend.infrastructure.persistence.repository.UnitRepository;
 import br.com.alfaschool.backend.shared.validacao.CpfUtils;
@@ -22,9 +23,12 @@ public class ProfessorService {
 
     private final ProfessorRepository professorRepository;
     private final UnitRepository unitRepository;
+    private final ProfessorTurmaDisciplinaRepository vinculoRepository;
 
     public ProfessorService(ProfessorRepository professorRepository,
-                            UnitRepository unitRepository) {
+                            UnitRepository unitRepository,
+                            ProfessorTurmaDisciplinaRepository vinculoRepository) {
+        this.vinculoRepository = vinculoRepository;
         this.professorRepository = professorRepository;
         this.unitRepository = unitRepository;
     }
@@ -86,6 +90,10 @@ public class ProfessorService {
         Professor professor = professorRepository.findById(id)
                 .filter(p -> tenantId.equals(p.getTenantId()) && !Boolean.TRUE.equals(p.getDeleted()))
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Professor não encontrado"));
+        if (vinculoRepository.existsByTenantIdAndProfessorIdAndDeletedFalse(tenantId, id)) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT,
+                    "O professor está vinculado a turmas. Remova os vínculos antes ou marque-o como inativo.");
+        }
         professor.setDeleted(true);
         professorRepository.save(professor);
     }
@@ -112,7 +120,9 @@ public class ProfessorService {
         p.setDataNascimento(req.dataNascimento());
         p.setDataContratacao(req.dataContratacao());
         p.setUnitId(req.unitId());
-        if (req.status() != null) p.setStatus(req.status());
+        // O pattern aceita "Licença" e "licenca"; guarda-se uma forma so', senao o
+        // mesmo status conta como dois em filtro e relatorio.
+        if (req.status() != null) p.setStatus(req.status().toLowerCase().replace("ç", "c"));
     }
 
     private UUID requiredTenant() {

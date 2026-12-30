@@ -1,481 +1,186 @@
-import { useState, useEffect, useCallback } from "react";
+import { useState } from "react";
 import { api } from "../services/api";
+import { useConsulta } from "../hooks/useConsulta";
+import { usePermissao } from "../hooks/usePermissao";
+import { formatarData, hojeIso } from "../utils/tempo";
 import { Icon } from "../components/Icon";
 import { Modal } from "../components/Modal";
+import { BlocoEstado } from "../components/access/EstadoLista";
+import { ConfirmarModal } from "../components/access/ConfirmarModal";
+import { Feedback } from "../components/access/Feedback";
+import { SeletorTurmaDisciplina } from "../components/diario/SeletorTurmaDisciplina";
 
-function fmtDate(d) {
-  if (!d) return "—";
-  const [y, m, day] = d.split("-");
-  return `${day}/${m}/${y}`;
-}
+function ConteudoFormModal({ conteudo, turmaId, disciplinaId, onFechar, onSalvo }) {
+  const [form, setForm] = useState({
+    data: conteudo?.data || hojeIso(),
+    descricao: conteudo?.descricao || "",
+    objetivos: conteudo?.objetivos || "",
+    recursos: conteudo?.recursos || "",
+  });
+  const [erros, setErros] = useState({});
+  const [erro, setErro] = useState("");
+  const [salvando, setSalvando] = useState(false);
 
-function initForm() {
-  return {
-    turmaId: "",
-    disciplinaId: "",
-    data: new Date().toISOString().slice(0, 10),
-    descricao: "",
-    objetivos: "",
-    recursos: "",
+  const mudar = (campo) => (e) => {
+    setForm((f) => ({ ...f, [campo]: e.target.value }));
+    setErros((x) => ({ ...x, [campo]: "" }));
   };
+
+  const salvar = async () => {
+    const e = {};
+    if (!form.data) e.data = "Informe a data da aula.";
+    if (!form.descricao.trim()) e.descricao = "Descreva o conteúdo da aula.";
+    setErros(e);
+    if (Object.keys(e).length > 0) return;
+    setSalvando(true);
+    setErro("");
+    const corpo = {
+      turmaId,
+      disciplinaId,
+      // Preserva o professor já gravado: sem mandar, editar apagava o vínculo.
+      professorId: conteudo?.professorId ?? null,
+      data: form.data,
+      descricao: form.descricao.trim(),
+      objetivos: form.objetivos.trim() || null,
+      recursos: form.recursos.trim() || null,
+    };
+    try {
+      if (conteudo) await api.put(`/conteudos-ministrados/${conteudo.id}`, corpo);
+      else await api.post("/conteudos-ministrados", corpo);
+      onSalvo();
+    } catch (falha) {
+      setErro(falha.message);
+      setSalvando(false);
+    }
+  };
+
+  return (
+    <Modal isOpen onClose={onFechar} title={conteudo ? "Editar conteúdo" : "Registrar conteúdo"}
+      footer={
+        <>
+          <button className="btn btn-secondary" onClick={onFechar} disabled={salvando}>Cancelar</button>
+          <button className="btn btn-brand" onClick={salvar} disabled={salvando}>{salvando ? "Salvando..." : "Salvar"}</button>
+        </>
+      }>
+      <div className="form-grid">
+        <Feedback tipo="erro" mensagem={erro} />
+        <div className="form-field">
+          <label className="form-label required" htmlFor="conteudo-data">Data da aula</label>
+          <input id="conteudo-data" className={`form-input ${erros.data ? "error" : ""}`} type="date" value={form.data} onChange={mudar("data")} />
+          {erros.data && <span className="form-error">{erros.data}</span>}
+        </div>
+        <div className="form-field">
+          <label className="form-label required" htmlFor="conteudo-descricao">Conteúdo ministrado</label>
+          <textarea id="conteudo-descricao" className={`form-textarea ${erros.descricao ? "error" : ""}`} rows={4}
+            value={form.descricao} onChange={mudar("descricao")} placeholder="O que foi trabalhado na aula" />
+          {erros.descricao && <span className="form-error">{erros.descricao}</span>}
+        </div>
+        <div className="form-field">
+          <label className="form-label" htmlFor="conteudo-objetivos">Objetivos</label>
+          <textarea id="conteudo-objetivos" className="form-textarea" rows={2} value={form.objetivos} onChange={mudar("objetivos")} />
+        </div>
+        <div className="form-field">
+          <label className="form-label" htmlFor="conteudo-recursos">Recursos usados</label>
+          <input id="conteudo-recursos" className="form-input" maxLength={500} value={form.recursos} onChange={mudar("recursos")} placeholder="Ex: livro, projetor, laboratório" />
+        </div>
+      </div>
+    </Modal>
+  );
 }
 
 export function ConteudoMinistradoPage() {
-  const [turmas, setTurmas] = useState([]);
-  const [disciplinas, setDisciplinas] = useState([]);
-  const [conteudos, setConteudos] = useState([]);
-  const [loading, setLoading] = useState(false);
-  const [error, setError] = useState("");
-
+  const { pode } = usePermissao();
+  const podeLancar = pode("DIARIO_LANCAR");
   const [turmaId, setTurmaId] = useState("");
   const [disciplinaId, setDisciplinaId] = useState("");
+  const [formulario, setFormulario] = useState(null);
+  const [excluindo, setExcluindo] = useState(null);
+  const [erroExcluir, setErroExcluir] = useState("");
+  const [processando, setProcessando] = useState(false);
+  const [aviso, setAviso] = useState(null);
 
-  const [modalOpen, setModalOpen] = useState(false);
-  const [form, setForm] = useState(initForm());
-  const [editingId, setEditingId] = useState(null);
-  const [saving, setSaving] = useState(false);
+  const pronto = !!(turmaId && disciplinaId);
+  const consulta = useConsulta(
+    pronto ? `/conteudos-ministrados/all?turmaId=${turmaId}&disciplinaId=${disciplinaId}` : null);
+  const conteudos = consulta.dados || [];
 
-  const [deleteModal, setDeleteModal] = useState(false);
-  const [deleteId, setDeleteId] = useState(null);
-
-  const loadTurmas = async () => {
+  const excluir = async () => {
+    setProcessando(true);
+    setErroExcluir("");
     try {
-      const data = await api.get("/turmas?size=100");
-      setTurmas(data?.content || []);
-    } catch {
-      setError("Erro ao carregar turmas");
-    }
-  };
-
-  const loadDisciplinas = async () => {
-    try {
-      const data = await api.get("/disciplinas?size=100");
-      setDisciplinas(data?.content || []);
-    } catch {
-      setError("Erro ao carregar disciplinas");
-    }
-  };
-
-  const loadConteudos = useCallback(async () => {
-    if (!turmaId || !disciplinaId) return;
-    setLoading(true);
-    setError("");
-    try {
-      const data = await api.get(
-        `/conteudos-ministrados/all?turmaId=${turmaId}&disciplinaId=${disciplinaId}`,
-      );
-      setConteudos(data || []);
-    } catch {
-      setError("Erro ao carregar conteúdos");
+      await api.delete(`/conteudos-ministrados/${excluindo.id}`);
+      setExcluindo(null);
+      setAviso({ tipo: "sucesso", mensagem: "Registro excluído." });
+      consulta.recarregar();
+    } catch (e) {
+      setErroExcluir(e.message);
     } finally {
-      setLoading(false);
-    }
-  }, [turmaId, disciplinaId]);
-
-  useEffect(() => {
-    loadTurmas();
-    loadDisciplinas();
-  }, []);
-
-  useEffect(() => {
-    if (turmaId && disciplinaId) {
-      loadConteudos();
-    } else {
-      setConteudos([]);
-    }
-  }, [turmaId, disciplinaId, loadConteudos]);
-
-  const openNew = () => {
-    setEditingId(null);
-    setForm({ ...initForm(), turmaId, disciplinaId });
-    setModalOpen(true);
-  };
-
-  const openEdit = (c) => {
-    setEditingId(c.id);
-    setForm({
-      turmaId: c.turmaId || turmaId,
-      disciplinaId: c.disciplinaId || disciplinaId,
-      data: c.data || "",
-      descricao: c.descricao || "",
-      objetivos: c.objetivos || "",
-      recursos: c.recursos || "",
-    });
-    setModalOpen(true);
-  };
-
-  const save = async (e) => {
-    e.preventDefault();
-    setSaving(true);
-    setError("");
-    const payload = {
-      turmaId: form.turmaId || turmaId,
-      disciplinaId: form.disciplinaId || disciplinaId,
-      data: form.data,
-      descricao: form.descricao,
-      objetivos: form.objetivos || null,
-      recursos: form.recursos || null,
-    };
-    try {
-      if (editingId) {
-        await api.put(`/conteudos-ministrados/${editingId}`, payload);
-      } else {
-        await api.post("/conteudos-ministrados", payload);
-      }
-      setModalOpen(false);
-      loadConteudos();
-    } catch (err) {
-      setError(err?.message || "Erro ao salvar");
-    } finally {
-      setSaving(false);
+      setProcessando(false);
     }
   };
-
-  const confirmDelete = (id) => {
-    setDeleteId(id);
-    setDeleteModal(true);
-  };
-
-  const doDelete = async () => {
-    try {
-      await api.delete(`/conteudos-ministrados/${deleteId}`);
-      setDeleteModal(false);
-      loadConteudos();
-    } catch {
-      setError("Erro ao excluir");
-    }
-  };
-
-  const turmaSelecionada = turmas.find((t) => t.id === turmaId);
-  const disciplinaSelecionada = disciplinas.find((d) => d.id === disciplinaId);
 
   return (
     <div className="page">
-      {/* Cabeçalho */}
       <div className="page-header">
         <div>
-          <h1 className="page-title" style={{ display: "flex", alignItems: "center", gap: 10 }}>
-            <Icon name="FileEdit" size={22} />
-            Conteúdo Ministrado
-          </h1>
-          <p className="page-subtitle">Registro de aulas e conteúdos por turma e disciplina</p>
+          <h1 className="page-title">Conteúdo ministrado</h1>
+          <p className="page-subtitle">O que foi dado em cada aula, por turma e disciplina</p>
         </div>
+        {podeLancar && (
+          <button className="btn btn-brand" disabled={!pronto} onClick={() => setFormulario({ conteudo: null })}
+            title={pronto ? undefined : "Escolha a turma e a disciplina primeiro"}>
+            <Icon name="Plus" size={14} /> Registrar aula
+          </button>
+        )}
       </div>
 
-      {/* Filtros */}
+      <SeletorTurmaDisciplina prefixo="conteudo" turmaId={turmaId} onTurma={setTurmaId}
+        disciplinaId={disciplinaId} onDisciplina={setDisciplinaId} />
+
+      <Feedback tipo={aviso?.tipo} mensagem={aviso?.mensagem} onFechar={() => setAviso(null)} />
+
       <div className="card">
-        <div className="card-header">
-          <span className="card-title">Selecione Turma e Disciplina</span>
-        </div>
         <div className="card-body">
-          <div style={{ display: "flex", gap: 16, alignItems: "flex-end", flexWrap: "wrap" }}>
-            <div className="form-field" style={{ flex: "1 1 220px" }}>
-              <label className="form-label" htmlFor="conteudoministrado-turma-id">Turma</label>
-              <select id="conteudoministrado-turma-id"
-                className="form-select"
-                value={turmaId}
-                onChange={(e) => setTurmaId(e.target.value)}
-              >
-                <option value="">Selecione a turma...</option>
-                {turmas.map((t) => (
-                  <option key={t.id} value={t.id}>
-                    {t.nome} ({t.anoLetivo})
-                  </option>
-                ))}
-              </select>
+          <BlocoEstado carregando={consulta.carregando} erro={consulta.erro} vazio={conteudos.length === 0} icone="BookOpen"
+            tituloVazio={pronto ? "Nenhuma aula registrada" : "Escolha a turma e a disciplina"}
+            textoVazio={pronto ? "Registre a primeira aula desta turma e disciplina." : "As aulas registradas aparecem aqui."}
+            onTentarNovamente={consulta.recarregar} />
+          {!consulta.carregando && conteudos.map((c) => (
+            <div key={c.id} style={{ display: "flex", gap: 12, padding: "14px 0", borderBottom: "1px solid var(--color-border)" }}>
+              <div style={{ flex: 1, minWidth: 0, overflowWrap: "anywhere" }}>
+                <span className="badge badge-brand">{formatarData(c.data)}</span>
+                <p className="mt-2" style={{ color: "var(--color-text)", whiteSpace: "pre-wrap" }}>{c.descricao}</p>
+                {c.objetivos && <p className="ac-meta mt-1"><strong>Objetivos:</strong> {c.objetivos}</p>}
+                {c.recursos && <p className="ac-meta mt-1"><strong>Recursos:</strong> {c.recursos}</p>}
+              </div>
+              {podeLancar && (
+                <div className="td-actions">
+                  <button className="btn btn-ghost btn-sm" onClick={() => setFormulario({ conteudo: c })}
+                    title="Editar" aria-label={`Editar aula de ${formatarData(c.data)}`}><Icon name="Edit" size={13} /></button>
+                  <button className="btn btn-ghost btn-sm text-danger"
+                    onClick={() => { setErroExcluir(""); setExcluindo(c); }}
+                    title="Excluir" aria-label={`Excluir aula de ${formatarData(c.data)}`}><Icon name="Trash" size={13} /></button>
+                </div>
+              )}
             </div>
-
-            <div className="form-field" style={{ flex: "1 1 220px" }}>
-              <label className="form-label" htmlFor="conteudoministrado-disciplina-id">Disciplina</label>
-              <select id="conteudoministrado-disciplina-id"
-                className="form-select"
-                value={disciplinaId}
-                onChange={(e) => setDisciplinaId(e.target.value)}
-                disabled={!turmaId}
-              >
-                <option value="">Selecione a disciplina...</option>
-                {disciplinas.map((d) => (
-                  <option key={d.id} value={d.id}>
-                    {d.nome}
-                  </option>
-                ))}
-              </select>
-            </div>
-
-            <button
-              className="btn btn-brand"
-              disabled={!turmaId || !disciplinaId}
-              onClick={openNew}
-              style={{ flexShrink: 0 }}
-            >
-              <Icon name="Plus" size={15} />
-              Novo Conteúdo
-            </button>
-          </div>
+          ))}
         </div>
       </div>
 
-      {error && (
-        <div
-          style={{
-            background: "var(--color-danger-dim)",
-            border: "1px solid var(--color-danger)",
-            borderRadius: "var(--radius-sm)",
-            padding: "10px 16px",
-            color: "var(--color-danger)",
-            fontSize: 13.5,
-          }}
-        >
-          {error}
-        </div>
+      {formulario && (
+        <ConteudoFormModal conteudo={formulario.conteudo} turmaId={turmaId} disciplinaId={disciplinaId}
+          onFechar={() => setFormulario(null)}
+          onSalvo={() => {
+            setFormulario(null);
+            setAviso({ tipo: "sucesso", mensagem: "Conteúdo da aula salvo." });
+            consulta.recarregar();
+          }} />
       )}
 
-      {/* Indicador de seleção ativa */}
-      {turmaId && disciplinaId && (
-        <div
-          style={{
-            display: "flex",
-            alignItems: "center",
-            gap: 8,
-            padding: "8px 14px",
-            background: "var(--color-brand-dim)",
-            border: "1px solid var(--color-brand)",
-            borderRadius: "var(--radius-sm)",
-            fontSize: 13,
-            color: "var(--color-brand)",
-          }}
-        >
-          <Icon name="BookOpen" size={14} />
-          <strong>{turmaSelecionada?.nome}</strong>
-          <span style={{ opacity: 0.6 }}>·</span>
-          <span>{disciplinaSelecionada?.nome}</span>
-          <span style={{ marginLeft: "auto", opacity: 0.7 }}>{conteudos.length} registro(s)</span>
-        </div>
-      )}
-
-      {/* Tabela */}
-      <div className="table-wrapper">
-        <table className="data-table">
-          <thead>
-            <tr>
-              <th style={{ width: 110 }}>Data</th>
-              <th>Descrição do Conteúdo</th>
-              <th>Objetivos</th>
-              <th>Recursos</th>
-              <th style={{ width: 90 }}>Ações</th>
-            </tr>
-          </thead>
-          <tbody>
-            {loading ? (
-              <tr>
-                <td colSpan={5}>
-                  <div className="empty-state" style={{ padding: "40px 0" }}>
-                    <Icon name="Loader" size={24} style={{ opacity: 0.4, animation: "spin 1s linear infinite" }} />
-                    <p style={{ marginTop: 8 }}>Carregando...</p>
-                  </div>
-                </td>
-              </tr>
-            ) : conteudos.length === 0 ? (
-              <tr>
-                <td colSpan={5}>
-                  <div className="empty-state">
-                    <div className="empty-state-icon">
-                      <Icon name={turmaId && disciplinaId ? "FileEdit" : "Filter"} size={26} />
-                    </div>
-                    <h3>
-                      {turmaId && disciplinaId
-                        ? "Nenhum conteúdo registrado"
-                        : "Selecione turma e disciplina"}
-                    </h3>
-                    <p>
-                      {turmaId && disciplinaId
-                        ? "Clique em \"+ Novo Conteúdo\" para registrar a primeira aula."
-                        : "Use os filtros acima para visualizar os registros."}
-                    </p>
-                  </div>
-                </td>
-              </tr>
-            ) : (
-              conteudos.map((c) => (
-                <tr key={c.id}>
-                  <td>
-                    <span
-                      style={{
-                        display: "inline-flex",
-                        alignItems: "center",
-                        gap: 5,
-                        fontWeight: 600,
-                        fontSize: 13,
-                        color: "var(--color-brand)",
-                      }}
-                    >
-                      <Icon name="Calendar" size={13} />
-                      {fmtDate(c.data)}
-                    </span>
-                  </td>
-                  <td>
-                    <div
-                      style={{
-                        maxWidth: 380,
-                        whiteSpace: "pre-wrap",
-                        lineHeight: 1.5,
-                        fontSize: 13.5,
-                      }}
-                    >
-                      {c.descricao}
-                    </div>
-                  </td>
-                  <td>
-                    <div
-                      className="td-muted"
-                      style={{ maxWidth: 260, whiteSpace: "pre-wrap", lineHeight: 1.4 }}
-                    >
-                      {c.objetivos || "—"}
-                    </div>
-                  </td>
-                  <td>
-                    {c.recursos ? (
-                      <span className="badge badge-info">{c.recursos}</span>
-                    ) : (
-                      <span className="td-muted">—</span>
-                    )}
-                  </td>
-                  <td>
-                    <div className="td-actions">
-                      <button
-                        className="btn btn-ghost btn-icon btn-sm"
-                        title="Editar"
-                        onClick={() => openEdit(c)}
-                      >
-                        <Icon name="Edit2" size={14} />
-                      </button>
-                      <button
-                        className="btn btn-ghost btn-icon btn-sm"
-                        title="Excluir"
-                        onClick={() => confirmDelete(c.id)}
-                        style={{ color: "var(--color-danger)" }}
-                      >
-                        <Icon name="Trash2" size={14} />
-                      </button>
-                    </div>
-                  </td>
-                </tr>
-              ))
-            )}
-          </tbody>
-        </table>
-      </div>
-
-      {/* Modal — Novo / Editar */}
-      <Modal
-        isOpen={modalOpen}
-        onClose={() => setModalOpen(false)}
-        title={editingId ? "Editar Conteúdo" : "Novo Conteúdo"}
-        footer={
-          <>
-            <button className="btn btn-secondary" onClick={() => setModalOpen(false)}>
-              Cancelar
-            </button>
-            <button
-              type="submit"
-              form="conteudo-form"
-              className="btn btn-brand"
-              disabled={saving}
-            >
-              {saving ? "Salvando..." : "Salvar"}
-            </button>
-          </>
-        }
-      >
-        <form id="conteudo-form" onSubmit={save} style={{ display: "flex", flexDirection: "column", gap: 16 }}>
-          {/* Data */}
-          <div className="form-field">
-            <label className="form-label required" htmlFor="conteudoministrado-data">Data da Aula</label>
-            <input id="conteudoministrado-data"
-              type="date"
-              className="form-input"
-              value={form.data}
-              onChange={(e) => setForm({ ...form, data: e.target.value })}
-              required
-            />
-          </div>
-
-          {/* Descrição */}
-          <div className="form-field">
-            <label className="form-label required" htmlFor="conteudoministrado-descricao">Descrição do Conteúdo</label>
-            <textarea id="conteudoministrado-descricao"
-              className="form-textarea"
-              rows={4}
-              value={form.descricao}
-              onChange={(e) => setForm({ ...form, descricao: e.target.value })}
-              placeholder="Descreva o conteúdo ministrado em aula..."
-              required
-              style={{ minHeight: 100 }}
-            />
-          </div>
-
-          {/* Objetivos */}
-          <div className="form-field">
-            <label className="form-label" htmlFor="conteudoministrado-objetivos">Objetivos da Aula</label>
-            <textarea id="conteudoministrado-objetivos"
-              className="form-textarea"
-              rows={3}
-              value={form.objetivos}
-              onChange={(e) => setForm({ ...form, objetivos: e.target.value })}
-              placeholder="Objetivos pedagógicos esperados..."
-              style={{ minHeight: 72 }}
-            />
-          </div>
-
-          {/* Recursos */}
-          <div className="form-field">
-            <label className="form-label" htmlFor="conteudoministrado-recursos">Recursos Utilizados</label>
-            <input id="conteudoministrado-recursos"
-              type="text"
-              className="form-input"
-              value={form.recursos}
-              onChange={(e) => setForm({ ...form, recursos: e.target.value })}
-              placeholder="Ex: Livro didático, projetor, vídeo, lousa..."
-            />
-            <span className="form-hint">Materiais e tecnologias usados na aula</span>
-          </div>
-
-          {error && (
-            <div style={{ color: "var(--color-danger)", fontSize: 13, padding: "8px 12px", background: "var(--color-danger-dim)", borderRadius: "var(--radius-sm)" }}>
-              {error}
-            </div>
-          )}
-        </form>
-      </Modal>
-
-      {/* Modal — Confirmação de exclusão */}
-      <Modal
-        isOpen={deleteModal}
-        onClose={() => setDeleteModal(false)}
-        title="Confirmar Exclusão"
-        size="sm"
-        footer={
-          <>
-            <button className="btn btn-secondary" onClick={() => setDeleteModal(false)}>
-              Cancelar
-            </button>
-            <button className="btn btn-danger" onClick={doDelete}>
-              <Icon name="Trash2" size={14} />
-              Excluir
-            </button>
-          </>
-        }
-      >
-        <div style={{ display: "flex", flexDirection: "column", alignItems: "center", gap: 12, textAlign: "center", padding: "8px 0" }}>
-          <div style={{ width: 52, height: 52, borderRadius: "50%", background: "var(--color-danger-dim)", display: "flex", alignItems: "center", justifyContent: "center" }}>
-            <Icon name="AlertTriangle" size={24} style={{ color: "var(--color-danger)" }} />
-          </div>
-          <div>
-            <p style={{ fontWeight: 600, marginBottom: 4 }}>Excluir este conteúdo?</p>
-            <p style={{ color: "var(--color-text-2)", fontSize: 13 }}>Esta ação não pode ser desfeita.</p>
-          </div>
-        </div>
-      </Modal>
+      <ConfirmarModal aberto={!!excluindo} titulo="Excluir este registro?" textoConfirmar="Excluir"
+        processando={processando} erro={erroExcluir} onCancelar={() => setExcluindo(null)} onConfirmar={excluir}>
+        <p>O conteúdo da aula de {excluindo && formatarData(excluindo.data)} sai do diário da turma.</p>
+      </ConfirmarModal>
     </div>
   );
 }
